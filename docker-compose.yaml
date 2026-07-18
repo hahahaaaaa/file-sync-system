@@ -1,0 +1,242 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "4"
+
+services:
+  file-sync-postgres:
+    image: postgres:18.3-alpine
+    container_name: file-sync-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: ${PG_DATABASE:-filesync}
+      POSTGRES_USER: ${PG_USERNAME:-filesync}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-}
+      TZ: Asia/Shanghai
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - file-sync-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USERNAME:-filesync} -d ${PG_DATABASE:-filesync}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - filesync-network
+
+  file-sync-redis:
+    image: redis:8.6.2
+    container_name: file-sync-redis
+    command: ["redis-server", "--appendonly", "yes", "--protected-mode", "no"]
+    restart: unless-stopped
+    logging: *default-logging
+    volumes:
+      - file-sync-redis-data:/data
+    networks:
+      - filesync-network
+
+  # crawler-browser:
+  #   build:
+  #     context: ./crawler-browser
+  #     dockerfile: Dockerfile
+  #   image: file-sync-crawler-browser:latest
+  #   container_name: crawler-browser
+  #   restart: unless-stopped
+  #   ports:
+  #     - "7900:7900"
+  #   environment:
+  #     CRAWLER_VNC_PASSWORD: ${CRAWLER_VNC_PASSWORD:-b4960150}
+  #     CRAWLER_BROWSER_START_URL: ${CRAWLER_BROWSER_START_URL:-about:blank}
+  #     TZ: Asia/Shanghai
+  #     http_proxy: http://<proxy-ip>:10808
+  #     https_proxy: http://<proxy-ip>:10808
+  #   volumes:
+  #     - ./data/crawler/browser-profile:/browser/profile
+  #   networks:
+  #     - filesync-network
+
+  cloakbrowser-manager:
+    image: cloakhq/cloakbrowser-manager:latest
+    container_name: cloakbrowser-manager
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      # CloakBrowser Manager Web UI/API；宿主机访问 http://<server-ip>:8081
+      - "${CRAWLER_CLOAK_MANAGER_PORT:-8088}:8080"
+    environment:
+      # 可选：Manager API/UI 鉴权 token；设置后 worker 会用 Bearer token 调用 API
+      AUTH_TOKEN: ${CRAWLER_CLOAK_MANAGER_TOKEN:-}
+      TZ: Asia/Shanghai
+    volumes:
+      - cloakbrowser-manager-data:/data
+    networks:
+      - filesync-network
+
+  novel-crawler-worker:
+    build:
+      context: ./crawler-worker-go
+      dockerfile: Dockerfile
+    image: file-sync-crawler-worker:latest
+    container_name: novel-crawler-worker
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      - file-sync-redis
+      - cloakbrowser-manager
+    environment:
+      # 后端与队列
+      CRAWLER_BACKEND_BASE_URL: ${CRAWLER_BACKEND_BASE_URL:-http://file-sync-system:8080/api}
+      CRAWLER_REDIS_URL: ${CRAWLER_REDIS_URL:-redis://file-sync-redis:6379/0}
+      CRAWLER_TASK_STREAM: ${CRAWLER_TASK_STREAM:-crawler:tasks}
+      CRAWLER_CONSUMER_GROUP: ${CRAWLER_CONSUMER_GROUP:-crawler-workers}
+      CRAWLER_CHECKPOINT_PREFIX: ${CRAWLER_CHECKPOINT_PREFIX:-crawler:task}
+      CRAWLER_PENDING_CLAIM_IDLE_MS: ${CRAWLER_PENDING_CLAIM_IDLE_MS:-1000}
+      CRAWLER_PENDING_CLAIM_COUNT: ${CRAWLER_PENDING_CLAIM_COUNT:-5}
+      CRAWLER_TASK_LOCK_TTL_MS: ${CRAWLER_TASK_LOCK_TTL_MS:-300000}
+      CRAWLER_TASK_LOCK_REFRESH_MS: ${CRAWLER_TASK_LOCK_REFRESH_MS:-60000}
+      CRAWLER_STREAM_BLOCK_MS: ${CRAWLER_STREAM_BLOCK_MS:-5000}
+      CRAWLER_MAX_CONCURRENT_TASKS: ${CRAWLER_MAX_CONCURRENT_TASKS:-1}
+      CRAWLER_DETAIL_CONCURRENCY: ${CRAWLER_DETAIL_CONCURRENCY:-1}
+      CRAWLER_STREAM_READ_COUNT: ${CRAWLER_STREAM_READ_COUNT:-5}
+
+      # 浏览器引擎：Go worker 当前仅支持 CloakBrowser Manager
+      CRAWLER_BROWSER_ENGINE: ${CRAWLER_BROWSER_ENGINE:-cloak-manager}
+      CRAWLER_CLOAK_MANAGER_URL: ${CRAWLER_CLOAK_MANAGER_URL:-http://cloakbrowser-manager:8080}
+      CRAWLER_CLOAK_MANAGER_TOKEN: ${CRAWLER_CLOAK_MANAGER_TOKEN:-}
+      CRAWLER_CLOAK_MANAGER_PROFILE_PREFIX: ${CRAWLER_CLOAK_MANAGER_PROFILE_PREFIX:-crawler}
+      CRAWLER_CLOAK_MANAGER_LAUNCH_TIMEOUT_SECONDS: ${CRAWLER_CLOAK_MANAGER_LAUNCH_TIMEOUT_SECONDS:-60}
+      CRAWLER_REQUIRE_CDP: ${CRAWLER_REQUIRE_CDP:-true}
+
+      # CloakBrowser profile 指纹；按站点/profile 默认生成稳定 fingerprint seed
+      CRAWLER_CLOAK_FINGERPRINT: ${CRAWLER_CLOAK_FINGERPRINT:-}
+      CRAWLER_CLOAK_FINGERPRINT_SCOPE: ${CRAWLER_CLOAK_FINGERPRINT_SCOPE:-profile}
+      CRAWLER_CLOAK_TIMEZONE: ${CRAWLER_CLOAK_TIMEZONE:-Asia/Shanghai}
+      CRAWLER_CLOAK_LOCALE: ${CRAWLER_CLOAK_LOCALE:-zh-CN}
+      CRAWLER_CLOAK_PLATFORM: ${CRAWLER_CLOAK_PLATFORM:-windows}
+      CRAWLER_CLOAK_SCREEN_WIDTH: ${CRAWLER_CLOAK_SCREEN_WIDTH:-1920}
+      CRAWLER_CLOAK_SCREEN_HEIGHT: ${CRAWLER_CLOAK_SCREEN_HEIGHT:-1080}
+      CRAWLER_CLOAK_GPU_VENDOR: ${CRAWLER_CLOAK_GPU_VENDOR:-}
+      CRAWLER_CLOAK_GPU_RENDERER: ${CRAWLER_CLOAK_GPU_RENDERER:-}
+      CRAWLER_CLOAK_HARDWARE_CONCURRENCY: ${CRAWLER_CLOAK_HARDWARE_CONCURRENCY:-}
+      CRAWLER_CLOAK_HEADLESS: ${CRAWLER_CLOAK_HEADLESS:-false}
+      CRAWLER_CLOAK_PROXY: ${CRAWLER_CLOAK_PROXY:-}
+      CRAWLER_CLOAK_GEOIP: ${CRAWLER_CLOAK_GEOIP:-false}
+
+      # 采集与验证恢复
+      CRAWLER_REQUEST_DELAY_SECONDS: ${CRAWLER_REQUEST_DELAY_SECONDS:-1.5}
+      CRAWLER_MAX_DETAIL_PER_TASK: ${CRAWLER_MAX_DETAIL_PER_TASK:-0}
+      CRAWLER_UAA_CONTENT_READ_DELAY_SECONDS: ${CRAWLER_UAA_CONTENT_READ_DELAY_SECONDS:-30}
+      CRAWLER_UAA_CONTENT_READ_DELAY_JITTER_SECONDS: ${CRAWLER_UAA_CONTENT_READ_DELAY_JITTER_SECONDS:-2}
+      CRAWLER_VERIFICATION_AUTO_ATTEMPTS: ${CRAWLER_VERIFICATION_AUTO_ATTEMPTS:-3}
+      CRAWLER_VERIFICATION_CONTROL_WAIT_SECONDS: ${CRAWLER_VERIFICATION_CONTROL_WAIT_SECONDS:-12}
+      CRAWLER_VERIFICATION_RETRY_DELAY_SECONDS: ${CRAWLER_VERIFICATION_RETRY_DELAY_SECONDS:-8}
+      CRAWLER_VERIFICATION_POST_CLICK_WAIT_SECONDS: ${CRAWLER_VERIFICATION_POST_CLICK_WAIT_SECONDS:-8}
+    volumes:
+      - novel-crawler-worker-data:/app/crawler
+      - novel-crawler-worker-logs:/app/logs
+    networks:
+      - filesync-network
+  file-sync-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_PROFILES_ACTIVE=docker
+      - CLOUD115_CLIENT_ID=${CLOUD115_CLIENT_ID:-}
+      - CLOUD115_CLIENT_SECRET=${CLOUD115_CLIENT_SECRET:-}
+      - CLOUD115_REDIRECT_URI=${CLOUD115_REDIRECT_URI:-}
+      - CRAWLER_REDIS_ENABLED=${CRAWLER_REDIS_ENABLED:-true}
+      - CRAWLER_REDIS_HOST=file-sync-redis
+      - CRAWLER_REDIS_PORT=6379
+      - DATABASE_TYPE=postgres
+      - PG_HOST=file-sync-postgres
+      - PG_PORT=5432
+      - PG_DATABASE=${PG_DATABASE:-filesync}
+      - PG_USERNAME=${PG_USERNAME:-filesync}
+      - PG_PASSWORD=${PG_PASSWORD:-}
+      - PG_SSL=false
+      - QUARTZ_INITIALIZE_SCHEMA=always
+      - SPRING_QUARTZ_JDBC_SCHEMA=classpath:db/quartz/tables_postgres_idempotent.sql
+      - CRAWLER_CLOAK_MANAGER_URL=${CRAWLER_CLOAK_MANAGER_URL:-http://cloakbrowser-manager:8080}
+      - CRAWLER_CLOAK_MANAGER_TOKEN=${CRAWLER_CLOAK_MANAGER_TOKEN:-}
+    container_name: file-sync-system
+    restart: unless-stopped
+    logging: *default-logging
+    volumes:
+      - file-sync-backend-data:/app/data
+      - file-sync-backend-logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - filesync-network
+    depends_on:
+      file-sync-postgres:
+        condition: service_healthy
+      file-sync-redis:
+        condition: service_started
+
+
+networks:
+  filesync-network:
+    name: filesync-network 
+    driver: bridge         
+
+volumes:
+  file-sync-postgres-data:
+    name: file-sync-postgres-data
+    driver: local
+    driver_opts:
+      type: none
+      device: ./file-sync-postgres-data
+      o: bind
+  file-sync-redis-data:
+    name: file-sync-redis-data
+    driver: local
+    driver_opts:
+      type: none
+      device: ./file-sync-redis-data
+      o: bind
+  file-sync-backend-data:
+    name: file-sync-backend-data
+    driver: local
+    driver_opts:
+      type: none
+      device: ./file-sync-backend-data
+      o: bind
+  file-sync-backend-logs:
+    name: file-sync-backend-logs
+    driver: local
+    driver_opts:
+      type: none
+      device: ./file-sync-backend-logs
+      o: bind
+  novel-crawler-worker-data:
+    name: novel-crawler-worker-data
+    driver: local
+    driver_opts:
+      type: none
+      device: ./novel-crawler-worker-data
+      o: bind
+  novel-crawler-worker-logs:
+    name: novel-crawler-worker-logs
+    driver: local
+    driver_opts:
+      type: none
+      device: ./novel-crawler-worker-logs
+      o: bind
+  cloakbrowser-manager-data:
+    name: cloakbrowser-manager-data
+    driver: local
+    driver_opts:
+      type: none
+      device: ./cloakbrowser-manager-data
+      o: bind

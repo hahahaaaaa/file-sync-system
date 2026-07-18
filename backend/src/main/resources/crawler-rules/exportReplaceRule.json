@@ -1,0 +1,16 @@
+[
+  {
+    "group": "常用",
+    "id": 1635954858219,
+    "isEnabled": true,
+    "isRegex": true,
+    "name": "#04 分割段落",
+    "order": -24,
+    "pattern": "(?<=[\\d\\w，、•《》]{15}(。|；|[！？]{1,2}|……|——)”?)(?=[\\d\\w《][\\d\\w，、•《》]{25})|(?<=\\S{20}”)(?=“\\S{20})",
+    "replacement": "\n",
+    "scope": "",
+    "scopeContent": true,
+    "scopeTitle": false,
+    "timeoutMillisecond": 3000
+  }
+]

@@ -1,0 +1,32 @@
+.vite
+node_modules
+.trae
+dist
+data
+logs
+target
+__pycache__/
+*.pyc
+.idea
+.vscode
+.opencode
+.claude
+.superpowers
+.playwright-mcp
+powershell-memory
+.agents
+md
+
+# Environment files (contain secrets)
+.env
+.env.local
+.env.*.local
+
+# IDE/Editor
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

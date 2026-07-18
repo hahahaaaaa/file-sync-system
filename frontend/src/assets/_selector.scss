@@ -1,0 +1,35 @@
+// _selector.scss
+// 自定义选择器组件样式（基于 VideoStrm.vue 基准版本）
+// 在 main.scss 中通过 @use 引入，各 View 不再重复定义
+
+.custom-selector-group {
+  display: flex;
+  background-color: #f1f5f9;
+  border-radius: 8px;
+  padding: 4px;
+  width: 100%;
+
+  .selector-item {
+    flex: 1;
+    text-align: center;
+    padding: 8px;
+    font-size: 14px;
+    color: #64748b;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+    font-weight: 500;
+    user-select: none;
+
+    &:hover {
+      color: #0f172a;
+    }
+
+    &.active {
+      background-color: #ffffff;
+      color: #2563eb;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      font-weight: 600;
+    }
+  }
+}

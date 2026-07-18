@@ -1,0 +1,15 @@
+# 115网盘文件同步系统 - Prometheus 配置
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'file-sync-system'
+    metrics_path: '/api/actuator/prometheus'
+    static_configs:
+      - targets: ['localhost:8080']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'file-sync-backend'

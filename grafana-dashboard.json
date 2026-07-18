@@ -1,0 +1,387 @@
+{
+  "dashboard": {
+    "title": "115网盘文件同步系统监控",
+    "uid": "filesync-dashboard",
+    "timezone": "browser",
+    "schemaVersion": 30,
+    "version": 2,
+    "refresh": "30s",
+    "panels": [
+      {
+        "title": "活跃同步任务数",
+        "type": "stat",
+        "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_tasks_active",
+            "legendFormat": "活跃任务"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "thresholds" },
+            "thresholds": {
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 5 },
+                { "color": "red", "value": 10 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "待处理重复文件组",
+        "type": "stat",
+        "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_duplicates_pending",
+            "legendFormat": "待处理组"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "thresholds" },
+            "thresholds": {
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "orange", "value": 10 },
+                { "color": "red", "value": 50 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "已同步文件总数",
+        "type": "stat",
+        "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_files_synced_total",
+            "legendFormat": "同步文件"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          }
+        }
+      },
+      {
+        "title": "已删除文件总数",
+        "type": "stat",
+        "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_files_deleted_total",
+            "legendFormat": "删除文件"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "color": { "mode": "fixed", "fixedColor": "red" }
+          }
+        }
+      },
+      {
+        "title": "上传数据量",
+        "type": "stat",
+        "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_bytes_uploaded_total",
+            "legendFormat": "上传量"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "bytes"
+          }
+        }
+      },
+      {
+        "title": "下载数据量",
+        "type": "stat",
+        "gridPos": { "x": 20, "y": 0, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_bytes_downloaded_total",
+            "legendFormat": "下载量"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "bytes"
+          }
+        }
+      },
+      {
+        "title": "节省存储空间",
+        "type": "stat",
+        "gridPos": { "x": 0, "y": 4, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_storage_saved",
+            "legendFormat": "节省空间"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "bytes",
+            "color": { "mode": "fixed", "fixedColor": "green" }
+          }
+        }
+      },
+      {
+        "title": "OAuth令牌状态",
+        "type": "stat",
+        "gridPos": { "x": 4, "y": 4, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_oauth_tokens_active",
+            "legendFormat": "活跃令牌"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "thresholds" },
+            "thresholds": {
+              "steps": [
+                { "color": "red", "value": null },
+                { "color": "green", "value": 1 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "缓存命中率",
+        "type": "gauge",
+        "gridPos": { "x": 8, "y": 4, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_cache_hits / (filesync_cache_hits + filesync_cache_misses) * 100",
+            "legendFormat": "命中率"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 100,
+            "thresholds": {
+              "steps": [
+                { "color": "red", "value": null },
+                { "color": "yellow", "value": 50 },
+                { "color": "green", "value": 80 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "黑名单条目数",
+        "type": "stat",
+        "gridPos": { "x": 12, "y": 4, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_filterlist_blacklist",
+            "legendFormat": "黑名单"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "fixed", "fixedColor": "orange" }
+          }
+        }
+      },
+      {
+        "title": "白名单条目数",
+        "type": "stat",
+        "gridPos": { "x": 16, "y": 4, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_filterlist_whitelist",
+            "legendFormat": "白名单"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": { "mode": "fixed", "fixedColor": "blue" }
+          }
+        }
+      },
+      {
+        "title": "API错误率",
+        "type": "gauge",
+        "gridPos": { "x": 20, "y": 4, "w": 4, "h": 4 },
+        "targets": [
+          {
+            "expr": "filesync_api_errors_total / filesync_api_calls_total * 100",
+            "legendFormat": "错误率"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 100,
+            "thresholds": {
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 5 },
+                { "color": "red", "value": 10 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "同步文件趋势",
+        "type": "graph",
+        "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(sync_files_processed_total[5m])",
+            "legendFormat": "{{task}} - 同步速率"
+          }
+        ],
+        "yAxes": [{ "label": "文件/秒" }]
+      },
+      {
+        "title": "数据传输趋势",
+        "type": "graph",
+        "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(sync_bytes_transferred_total[5m])",
+            "legendFormat": "{{task}} - 传输速率"
+          }
+        ],
+        "yAxes": [{ "format": "Bps" }]
+      },
+      {
+        "title": "JVM 内存使用",
+        "type": "graph",
+        "gridPos": { "x": 0, "y": 16, "w": 8, "h": 8 },
+        "targets": [
+          {
+            "expr": "jvm_memory_used_bytes{area=\"heap\"}",
+            "legendFormat": "堆内存使用"
+          },
+          {
+            "expr": "jvm_memory_max_bytes{area=\"heap\"}",
+            "legendFormat": "堆内存最大"
+          }
+        ],
+        "yAxes": [{ "format": "bytes" }]
+      },
+      {
+        "title": "JVM GC 暂停时间",
+        "type": "graph",
+        "gridPos": { "x": 8, "y": 16, "w": 8, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(jvm_gc_pause_seconds_sum[5m])",
+            "legendFormat": "{{gc}} GC时间"
+          }
+        ],
+        "yAxes": [{ "format": "s" }]
+      },
+      {
+        "title": "线程状态",
+        "type": "graph",
+        "gridPos": { "x": 16, "y": 16, "w": 8, "h": 8 },
+        "targets": [
+          {
+            "expr": "jvm_threads_live_threads",
+            "legendFormat": "活跃线程"
+          },
+          {
+            "expr": "jvm_threads_peak_threads",
+            "legendFormat": "峰值线程"
+          }
+        ]
+      },
+      {
+        "title": "HTTP 请求速率",
+        "type": "graph",
+        "gridPos": { "x": 0, "y": 24, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(http_server_requests_seconds_count[5m])",
+            "legendFormat": "{{method}} {{uri}}"
+          }
+        ]
+      },
+      {
+        "title": "HTTP 请求延迟",
+        "type": "graph",
+        "gridPos": { "x": 12, "y": 24, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.50, rate(http_server_requests_seconds_bucket[5m]))",
+            "legendFormat": "P50延迟"
+          },
+          {
+            "expr": "histogram_quantile(0.95, rate(http_server_requests_seconds_bucket[5m]))",
+            "legendFormat": "P95延迟"
+          },
+          {
+            "expr": "histogram_quantile(0.99, rate(http_server_requests_seconds_bucket[5m]))",
+            "legendFormat": "P99延迟"
+          }
+        ],
+        "yAxes": [{ "format": "s" }]
+      },
+      {
+        "title": "同步操作耗时分布",
+        "type": "heatmap",
+        "gridPos": { "x": 0, "y": 32, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(filesync_sync_operation_duration_seconds_bucket[5m])",
+            "legendFormat": "{{operation}}"
+          }
+        ]
+      },
+      {
+        "title": "API调用耗时分布",
+        "type": "heatmap",
+        "gridPos": { "x": 12, "y": 32, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(filesync_api_call_duration_seconds_bucket[5m])",
+            "legendFormat": "{{endpoint}}"
+          }
+        ]
+      },
+      {
+        "title": "排重扫描统计",
+        "type": "graph",
+        "gridPos": { "x": 0, "y": 40, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(duplicate_scan_completed_total[1h])",
+            "legendFormat": "扫描完成次数"
+          }
+        ]
+      },
+      {
+        "title": "系统CPU使用率",
+        "type": "graph",
+        "gridPos": { "x": 12, "y": 40, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "process_cpu_usage * 100",
+            "legendFormat": "CPU使用率"
+          }
+        ],
+        "yAxes": [{ "format": "percent" }]
+      }
+    ]
+  }
+}

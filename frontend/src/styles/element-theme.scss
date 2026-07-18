@@ -1,0 +1,305 @@
+// =====================================================
+// Element Plus Theme Configuration
+// Based on Vercel Geist Design System
+// Primary Color: Link Blue (#0072f5)
+// =====================================================
+
+// Override Element Plus CSS variables
+:root {
+  // Primary Color - Link Blue
+  --el-color-primary: #0072f5;
+  --el-color-primary-light-3: #3296ff;
+  --el-color-primary-light-5: #66b0ff;
+  --el-color-primary-light-7: #99caff;
+  --el-color-primary-light-8: #b3d9ff;
+  --el-color-primary-light-9: #e6f2ff;
+  --el-color-primary-dark-2: #005cc8;
+  
+  // Success Color - Green
+  --el-color-success: #22c55e;
+  --el-color-success-light-3: #4dd97f;
+  --el-color-success-light-5: #7ee6a3;
+  --el-color-success-light-7: #aef2c7;
+  --el-color-success-light-8: #c7f7d9;
+  --el-color-success-light-9: #e8fcf0;
+  --el-color-success-dark-2: #1a9f4b;
+  
+  // Warning Color - Amber
+  --el-color-warning: #f59e0b;
+  --el-color-warning-light-3: #f7b43c;
+  --el-color-warning-light-5: #f9c96d;
+  --el-color-warning-light-7: #fbde9e;
+  --el-color-warning-light-8: #fce9b6;
+  --el-color-warning-light-9: #fef5e0;
+  --el-color-warning-dark-2: #c47e09;
+  
+  // Danger Color - Ship Red (Geist)
+  --el-color-danger: #ff5b4f;
+  --el-color-danger-light-3: #ff857a;
+  --el-color-danger-light-5: #ffad9f;
+  --el-color-danger-light-7: #ffd6d1;
+  --el-color-danger-light-8: #ffe5e2;
+  --el-color-danger-light-9: #fff2f0;
+  --el-color-danger-dark-2: #cc483d;
+  
+  // Info Color - Same as Primary (Link Blue)
+  --el-color-info: #0072f5;
+  --el-color-info-light-3: #3296ff;
+  --el-color-info-light-5: #66b0ff;
+  --el-color-info-light-7: #99caff;
+  --el-color-info-light-8: #b3d9ff;
+  --el-color-info-light-9: #e6f2ff;
+  --el-color-info-dark-2: #005cc8;
+  
+  // Text Colors - Vercel Gray Scale
+  --el-text-color-primary: #171717;
+  --el-text-color-regular: #4d4d4d;
+  --el-text-color-secondary: #666666;
+  --el-text-color-placeholder: #808080;
+  --el-text-color-disabled: #a3a3a3;
+  
+  // Border Colors
+  --el-border-color: #ebebeb;
+  --el-border-color-light: #f5f5f5;
+  --el-border-color-lighter: #fafafa;
+  --el-border-color-extra-light: #fafafa;
+  --el-border-color-dark: #d4d4d4;
+  --el-border-color-darker: #a3a3a3;
+  
+  // Fill Colors
+  --el-fill-color: #f5f5f5;
+  --el-fill-color-light: #fafafa;
+  --el-fill-color-lighter: #fafafa;
+  --el-fill-color-extra-light: #ffffff;
+  --el-fill-color-dark: #e5e5e5;
+  --el-fill-color-darker: #d4d4d4;
+  --el-fill-color-blank: #ffffff;
+  
+  // Background Colors
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #fafafa;
+  --el-bg-color-overlay: #ffffff;
+  
+  // Border Radius - Vercel Scale
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-border-radius-round: 9999px;
+  --el-border-radius-circle: 50%;
+  
+  // Box Shadow - Vercel Style
+  --el-box-shadow: 0px 0px 0px 1px rgba(0, 0, 0, 0.08), 
+                  0px 2px 2px rgba(0, 0, 0, 0.04), 
+                  0px 8px 8px -8px rgba(0, 0, 0, 0.04);
+  --el-box-shadow-light: 0px 0px 0px 1px rgba(0, 0, 0, 0.08);
+  --el-box-shadow-lighter: 0px 0px 6px rgba(0, 0, 0, 0.06);
+  --el-box-shadow-dark: 0px 0px 0px 1px rgba(0, 0, 0, 0.08), 
+                        0px 4px 16px rgba(0, 0, 0, 0.08);
+  
+  // Font Family
+  --el-font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+// =====================================================
+// Component-specific Overrides
+// =====================================================
+
+// Button - Primary
+.el-button--primary {
+  --el-button-bg-color: #171717;
+  --el-button-border-color: #171717;
+  --el-button-hover-bg-color: #000000;
+  --el-button-hover-border-color: #000000;
+  --el-button-active-bg-color: #000000;
+  --el-button-active-border-color: #000000;
+}
+
+// Button - Link Style
+.el-button--primary.is-link,
+.el-button--primary.is-text {
+  --el-button-text-color: #0072f5;
+  --el-button-hover-text-color: #005cc8;
+}
+
+// Link
+.el-link {
+  --el-link-text-color: #0072f5;
+  --el-link-hover-text-color: #005cc8;
+}
+
+.el-link.el-link--primary {
+  --el-link-text-color: #0072f5;
+}
+
+// Tag - Primary
+.el-tag--primary {
+  --el-tag-bg-color: #e6f2ff;
+  --el-tag-border-color: #b3d9ff;
+  --el-tag-text-color: #0068d6;
+}
+
+// Menu
+.el-menu {
+  --el-menu-active-color: #0072f5;
+  --el-menu-hover-text-color: #0072f5;
+}
+
+// Tabs
+.el-tabs__item.is-active {
+  color: #0072f5;
+}
+
+.el-tabs__active-bar {
+  background-color: #0072f5;
+}
+
+// Pagination
+.el-pagination.is-background .el-pager li.is-active {
+  background-color: #171717;
+}
+
+// Checkbox
+.el-checkbox__input.is-checked .el-checkbox__inner {
+  background-color: #0072f5;
+  border-color: #0072f5;
+}
+
+// Radio
+.el-radio__input.is-checked .el-radio__inner {
+  background-color: #0072f5;
+  border-color: #0072f5;
+}
+
+// Switch
+.el-switch.is-checked .el-switch__core {
+  background-color: #22c55e;
+  border-color: #22c55e;
+}
+
+// Progress
+.el-progress-bar__inner {
+  background-color: #0072f5;
+}
+
+// Slider
+.el-slider__bar {
+  background-color: #0072f5;
+}
+
+.el-slider__button {
+  border-color: #0072f5;
+}
+
+// DatePicker/TimePicker
+.el-date-table td.current:not(.disabled) span {
+  background-color: #0072f5;
+}
+
+.el-date-table td.today span {
+  color: #0072f5;
+}
+
+// Dropdown
+.el-dropdown-menu__item:not(.is-disabled):focus,
+.el-dropdown-menu__item:not(.is-disabled):hover {
+  background-color: rgba(0, 114, 245, 0.08);
+  color: #0072f5;
+}
+
+// Select
+.el-select-dropdown__item.selected {
+  color: #0072f5;
+}
+
+// Input Focus
+.el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 1px #0072f5 inset;
+}
+
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px #0072f5 inset;
+}
+
+// Cascader
+.el-cascader-node.in-active-path,
+.el-cascader-node.is-active,
+.el-cascader-node.is-selectable.in-checked-path {
+  color: #0072f5;
+}
+
+// Tree
+.el-tree-node.is-current > .el-tree-node__content {
+  color: #0072f5;
+}
+
+// Table
+.el-table .ascending .sort-caret.ascending {
+  border-bottom-color: #0072f5;
+}
+
+.el-table .descending .sort-caret.descending {
+  border-top-color: #0072f5;
+}
+
+// Loading
+.el-loading-spinner .path {
+  stroke: #0072f5;
+}
+
+// Step
+.el-step__head.is-finish {
+  color: #0072f5;
+  border-color: #0072f5;
+}
+
+.el-step__title.is-finish {
+  color: #0072f5;
+}
+
+// Timeline
+.el-timeline-item__node--primary {
+  background-color: #0072f5;
+}
+
+// Calendar
+.el-calendar-table td.is-today {
+  color: #0072f5;
+}
+
+.el-calendar-table .el-calendar-day:hover {
+  background-color: rgba(0, 114, 245, 0.08);
+}
+
+// Badge
+.el-badge__content--primary {
+  background-color: #0072f5;
+}
+
+// Notification
+.el-notification__content {
+  color: #4d4d4d;
+}
+
+// Message
+.el-message--info {
+  --el-message-bg-color: #e6f2ff;
+  --el-message-border-color: #b3d9ff;
+  --el-message-text-color: #0068d6;
+}
+
+// Alert
+.el-alert--primary {
+  --el-alert-bg-color: #e6f2ff;
+}
+
+// Dialog
+.el-dialog {
+  --el-dialog-bg-color: #ffffff;
+  --el-dialog-box-shadow: 0px 0px 0px 1px rgba(0, 0, 0, 0.08), 
+                          0px 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+// Popover
+.el-popover {
+  --el-popover-bg-color: #ffffff;
+  --el-popover-border-color: #ebebeb;
+}

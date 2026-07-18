@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "cast-subagents": {
+      "source": "917Dhj/cast-subagents",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "a80ba08b1ffdb77630abdb9c2952e590ae7d97f62365de5d484501a0bbbacb38"
+    }
+  }
+}

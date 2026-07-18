@@ -1,0 +1,257 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+database:
+  type: ${DATABASE_TYPE:postgres}  # 可选: h2, sqlite, mysql, postgres
+  h2:
+    file-path: ./data/filesync
+  sqlite:
+    file-path: ./data/filesync.db
+  mysql:
+    host: ${DB_HOST:localhost}
+    port: ${DB_PORT:3306}
+    database: ${DB_NAME:filesync}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    use-ssl: ${DB_SSL:false}
+  postgres:
+    host: ${PG_HOST:localhost}
+    port: ${PG_PORT:5432}
+    database: ${PG_DATABASE:filesync}
+    username: ${PG_USERNAME:filesync}
+    password: ${PG_PASSWORD:}
+    ssl: ${PG_SSL:false}
+
+spring:
+  application:
+    name: file-sync-system
+
+  servlet:
+    multipart:
+      max-file-size: ${SYNC_MANUAL_UPLOAD_MAX_SIZE_MB:2048}MB
+      max-request-size: ${SYNC_MANUAL_UPLOAD_MAX_SIZE_MB:2048}MB
+  
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+  datasource:
+    url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DATABASE:filesync}?ssl=${PG_SSL:false}
+    driver-class-name: org.postgresql.Driver
+    username: ${PG_USERNAME:filesync}
+    password: ${PG_PASSWORD:}
+  
+  h2:
+    console:
+      enabled: false
+      path: /h2-console
+  
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  
+  quartz:
+    job-store-type: jdbc
+    jdbc:
+      initialize-schema: ${QUARTZ_INITIALIZE_SCHEMA:never}
+    properties:
+      org:
+        quartz:
+          scheduler:
+            instanceName: FileSyncScheduler
+            instanceId: AUTO
+          threadPool:
+            threadCount: 10
+          jobStore:
+            driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=10000,expireAfterWrite=24h
+
+  data:
+    redis:
+      host: ${REDIS_HOST:${CRAWLER_REDIS_HOST:localhost}}
+      port: ${REDIS_PORT:${CRAWLER_REDIS_PORT:6379}}
+      password: ${REDIS_PASSWORD:${CRAWLER_REDIS_PASSWORD:}}
+      database: ${REDIS_DATABASE:${CRAWLER_REDIS_DATABASE:0}}
+      timeout: ${REDIS_TIMEOUT:${CRAWLER_REDIS_TIMEOUT:3s}}
+      repositories:
+        enabled: false
+
+progress:
+  store: ${PROGRESS_STORE:redis}
+  redis:
+    key-prefix: ${PROGRESS_REDIS_KEY_PREFIX:filesync}
+    sync-ttl-hours: ${SYNC_PROGRESS_TTL_HOURS:24}
+    transfer-ttl-days: ${TRANSFER_PROGRESS_TTL_DAYS:7}
+    checkpoint-ttl-days: ${CHECKPOINT_TTL_DAYS:14}
+
+# 115 Open API Configuration
+cloud115:
+  client-id: ${CLOUD115_CLIENT_ID:}
+  client-secret: ${CLOUD115_CLIENT_SECRET:}
+  redirect-uri: ${CLOUD115_REDIRECT_URI:}
+  auth-base-url: https://passportapi.115.com
+  api-base-url: https://proapi.115.com
+  oss-base-url: ${OSS_BASE_URL:http://oss-cn-shenzhen.aliyuncs.com}
+  token-refresh-minutes: 30
+
+baidu-pan:
+  client-id: ${BAIDU_PAN_CLIENT_ID:}
+  client-secret: ${BAIDU_PAN_CLIENT_SECRET:}
+  redirect-uri: ${BAIDU_PAN_REDIRECT_URI:}
+  auth-base-url: ${BAIDU_PAN_AUTH_BASE_URL:https://openapi.baidu.com/oauth/2.0}
+  api-base-url: ${BAIDU_PAN_API_BASE_URL:https://pan.baidu.com}
+  token-refresh-minutes: ${BAIDU_PAN_TOKEN_REFRESH_MINUTES:1440}
+  scope: ${BAIDU_PAN_SCOPE:basic,netdisk}
+  device-id: ${BAIDU_PAN_DEVICE_ID:}
+  app-name: ${BAIDU_PAN_APP_NAME:}
+
+# Sync Configuration
+sync:
+  local-base-path: ${SYNC_LOCAL_PATH:./data}
+  default-sync-direction: BIDIRECTIONAL
+  delete-sync-enabled: true
+  keep-cloud-on-local-delete: false
+  manual-upload-max-size-mb: ${SYNC_MANUAL_UPLOAD_MAX_SIZE_MB:2048}
+  fetch-url-threads: 5  # 获取文件下载地址的并发线程数，可设置1-20
+  file-watch-debounce-seconds: 5  # 文件监控事件防抖延迟（秒）
+  file-watch-ignore-patterns:  # 文件监控忽略模式
+    - "~$*"           # Office临时文件
+    - "*.tmp"         # 临时文件
+    - "*.temp"        # 临时文件
+    - ".DS_Store"     # macOS元数据
+    - "Thumbs.db"     # Windows缩略图
+    - "desktop.ini"   # Windows桌面配置
+    - ".git"          # Git目录
+    - ".svn"          # SVN目录
+    - "node_modules"  # Node.js依赖
+    - "__pycache__"   # Python缓存
+
+video-strm:
+  output-root: ${VIDEO_STRM_OUTPUT_ROOT:*}
+  default-concurrency: 5
+  default-url-expiry-hours: 240
+  default-real-time-watch-enabled: true
+  watch-delete-debounce-seconds: 5
+  emby:
+    debounce-seconds: 10
+    refresh-mode: LIBRARY
+  redirect:
+    enabled: true
+    base-url: ${SERVER_ADDRESS:http://localhost:8080}
+  cache:
+    ttl-minutes: 10
+    max-size: 10000
+  cloud:
+    rate-limit-qps: 3
+    timeout-seconds: 3
+    retry-max: 2
+    circuit-breaker:
+      failure-threshold: 10
+      open-seconds: 60
+  prefetch:
+    enabled: false
+  probe:
+    threads: ${VIDEO_STRM_PROBE_THREADS:2}
+    timeout-seconds: ${VIDEO_STRM_PROBE_TIMEOUT_SECONDS:6}
+    sample-bytes: ${VIDEO_STRM_PROBE_SAMPLE_BYTES:2048}
+
+# Novel crawler control plane
+crawler:
+  redis:
+    enabled: ${CRAWLER_REDIS_ENABLED:true}
+    task-stream: ${CRAWLER_TASK_STREAM:crawler:tasks}
+    consumer-group: ${CRAWLER_CONSUMER_GROUP:crawler-workers}
+    checkpoint-prefix: ${CRAWLER_CHECKPOINT_PREFIX:crawler:task}
+  export:
+    directory: ${CRAWLER_EXPORT_DIR:./data/crawler/exports}
+  session:
+    encryption-key: ${CRAWLER_SESSION_ENCRYPTION_KEY:}
+
+# Duplicate Detection Configuration
+duplicate:
+  check-by-name: false
+  check-by-size: true
+  check-by-code: true
+  check-by-sha1: true
+  name-similarity-threshold: 0.9
+  code-pattern: "([A-Za-z]+-\\d+)"
+
+# Video Extensions
+video:
+  extensions: mp4,avi,mkv,mov,wmv,flv,rmvb,rm,mpeg,mpg,m4v,3gp,3g2,webm,vob,ogv,ts,m2ts,mts,f4v,swf,asf,divx,xvid
+
+# Cache Configuration
+cache:
+  directory-cache-hours: 24
+  auto-refresh: true
+  directory-tree:
+    enabled: true
+    refresh-interval-seconds: 600
+    stale-after-seconds: 1800
+    max-refresh-failures-before-rebuild: 3
+
+# Actuator & Prometheus
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  health:
+    elasticsearch:
+      enabled: ${ES_ENABLED:false}
+    redis:
+      enabled: ${CRAWLER_REDIS_ENABLED:false}
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: ${spring.application.name}
+
+# Elasticsearch Configuration
+elasticsearch:
+  enabled: ${ES_ENABLED:false}
+  hosts: ${ES_HOSTS:http://localhost:9200}
+  api-key: ${ES_API_KEY:}
+  username: ${ES_USERNAME:}
+  password: ${ES_PASSWORD:}
+  verify-certs: ${ES_VERIFY_CERTS:false}
+  timeout: ${ES_TIMEOUT:30}
+  max-retries: ${ES_MAX_RETRIES:3}
+  retry-on-timeout: ${ES_RETRY_ON_TIMEOUT:true}
+  index-prefix: ${ES_INDEX_PREFIX:filesync}
+  buffer-size: ${ES_BUFFER_SIZE:200}
+  flush-interval-ms: ${ES_FLUSH_INTERVAL_MS:10000}
+
+# WebDAV Server Configuration
+webdav:
+  server:
+    enabled: ${WEBDAV_SERVER_ENABLED:true}
+    username: ${WEBDAV_USERNAME:admin}
+    password: ${WEBDAV_PASSWORD:}
+    range-requests-enabled: true
+
+# Logging
+logging:
+  level:
+    root: INFO
+    com.synccloud.filesync: DEBUG
+    com.synccloud.filesync.service.NetworkStatusService: INFO
+    com.qcloud.cos: WARN
+  file:
+    name: logs/filesync.log
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
