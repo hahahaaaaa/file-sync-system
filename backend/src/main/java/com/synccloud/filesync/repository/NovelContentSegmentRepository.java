@@ -19,4 +19,7 @@ public interface NovelContentSegmentRepository extends JpaRepository<NovelConten
     void deleteByArticleId(Long articleId);
 
     void deleteByChapterId(Long chapterId);
+
+    /** 章节正文是否落在分段表（>2MB 章节）。 */
+    boolean existsByChapterId(Long chapterId);
 }

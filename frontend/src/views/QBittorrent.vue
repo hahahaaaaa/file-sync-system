@@ -1,519 +1,733 @@
 <template>
-  <div class="page-container qbittorrent-page">
-    <!-- Page Header with Hero Style -->
-    <div class="page-header">
-      <div class="header-text">
-        <h1 class="display-hero">BT下载管理</h1>
-        <span class="body-small">qBittorrent Manager</span>
+  <div class="space-y-6 max-md:space-y-3">
+    <!-- Page Header -->
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-heading text-gray-900">BT下载管理</h1>
+        <p class="text-sm text-gray-500 mt-1">qBittorrent Manager</p>
       </div>
-      <div class="header-actions">
-        <el-select
-          v-model="selectedAccountId"
-          placeholder="选择账户"
-          size="default"
-          @change="handleAccountChange"
-          style="width: 260px"
-          :disabled="loading"
-        >
-          <template #prefix>
-            <LucideIcon name="Server" size="16" />
-          </template>
-          <el-option
-            v-for="acc in accounts"
-            :key="acc.id"
-            :label="getAccountDisplayLabel(acc)"
-            :value="acc.id"
+      <div class="flex flex-wrap items-center gap-2 max-md:w-full">
+        <div class="w-[260px] max-md:w-full">
+          <GSelect
+            v-model="selectedAccountId"
+            :options="accounts.map(acc => ({ label: getAccountDisplayLabel(acc), value: acc.id }))"
+            placeholder="选择账户"
+            :disabled="loading"
+            @change="handleAccountChange"
           />
-        </el-select>
-        <el-button type="primary" @click="showAddTorrentDialog" :disabled="!selectedAccount">
-          <LucideIcon name="Plus" size="16" /> 添加任务
-        </el-button>
-        <el-button @click="refreshTorrents" :loading="loading" :disabled="!selectedAccount">
-          <LucideIcon name="RefreshCw" size="16" /> 刷新
-        </el-button>
-        <el-button @click="settingsDrawerVisible = true">
-          <LucideIcon name="Settings" size="16" /> 设置
-        </el-button>
+        </div>
+        <GButton type="primary" icon="Plus" :disabled="!selectedAccount" @click="showAddTorrentDialog">添加任务</GButton>
+        <GButton icon="RefreshCw" :loading="loading" :disabled="!selectedAccount" @click="refreshTorrents">刷新</GButton>
+        <GButton icon="Settings" @click="settingsDrawerVisible = true">设置</GButton>
       </div>
     </div>
 
     <!-- Stats Grid -->
-    <div class="stats-grid" v-if="selectedAccount">
-      <div class="stat-card">
-        <div class="stat-icon stat-icon-gray">
-          <LucideIcon name="ArrowDown" size="20" />
+    <div v-if="selectedAccount" class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="g-card p-4 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-md bg-gray-100 text-gray-600 flex items-center justify-center shrink-0">
+          <LucideIcon name="ArrowDown" :size="20" />
         </div>
-        <div class="stat-info">
-          <div class="stat-label">下载速度</div>
-          <div class="stat-value">{{ formatSpeed(transferInfo?.dl_info_speed) }}</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon stat-icon-gray">
-          <LucideIcon name="ArrowUp" size="20" />
-        </div>
-        <div class="stat-info">
-          <div class="stat-label">上传速度</div>
-          <div class="stat-value">{{ formatSpeed(transferInfo?.up_info_speed) }}</div>
+        <div class="min-w-0">
+          <div class="text-xs text-gray-500">下载速度</div>
+          <div class="text-lg font-semibold text-gray-900 truncate">{{ formatSpeed(transferInfo?.dl_info_speed) }}</div>
         </div>
       </div>
-      <div class="stat-card" :class="{ 'stat-card-active': statusFilter === 'all' }" @click="statusFilter = 'all'">
-        <div class="stat-icon stat-icon-gray">
-          <LucideIcon name="Layers" size="20" />
+      <div class="g-card p-4 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-md bg-gray-100 text-gray-600 flex items-center justify-center shrink-0">
+          <LucideIcon name="ArrowUp" :size="20" />
         </div>
-        <div class="stat-info">
-          <div class="stat-label">任务总数</div>
-          <div class="stat-value">{{ torrents.length }}</div>
+        <div class="min-w-0">
+          <div class="text-xs text-gray-500">上传速度</div>
+          <div class="text-lg font-semibold text-gray-900 truncate">{{ formatSpeed(transferInfo?.up_info_speed) }}</div>
         </div>
       </div>
-      <div class="stat-card" :class="{ 'stat-card-active': statusFilter === 'completed' }" @click="statusFilter = 'completed'">
-        <div class="stat-icon stat-icon-gray">
-          <LucideIcon name="CheckCircle" size="20" />
+      <div
+        class="g-card p-4 flex items-center gap-3 cursor-pointer"
+        :class="{ 'ring-2 ring-gray-300': statusFilter === 'all' }"
+        @click="statusFilter = 'all'"
+      >
+        <div class="w-10 h-10 rounded-md bg-gray-100 text-gray-600 flex items-center justify-center shrink-0">
+          <LucideIcon name="Layers" :size="20" />
         </div>
-        <div class="stat-info">
-          <div class="stat-label">已完成</div>
-          <div class="stat-value">{{ completedCount }}</div>
+        <div class="min-w-0">
+          <div class="text-xs text-gray-500">任务总数</div>
+          <div class="text-lg font-semibold text-gray-900 truncate">{{ torrents.length }}</div>
+        </div>
+      </div>
+      <div
+        class="g-card p-4 flex items-center gap-3 cursor-pointer"
+        :class="{ 'ring-2 ring-gray-300': statusFilter === 'completed' }"
+        @click="statusFilter = 'completed'"
+      >
+        <div class="w-10 h-10 rounded-md bg-gray-100 text-gray-600 flex items-center justify-center shrink-0">
+          <LucideIcon name="CheckCircle" :size="20" />
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs text-gray-500">已完成</div>
+          <div class="text-lg font-semibold text-gray-900 truncate">{{ completedCount }}</div>
         </div>
       </div>
     </div>
 
     <!-- Task List Card -->
-    <div class="vercel-card task-list-card">
-      <div class="filter-bar">
-        <el-radio-group v-model="statusFilter" size="small">
-          <el-radio-button label="all">全部</el-radio-button>
-          <el-radio-button label="downloading">下载中</el-radio-button>
-          <el-radio-button label="seeding">做种</el-radio-button>
-          <el-radio-button label="queued">排队</el-radio-button>
-          <el-radio-button label="paused">暂停</el-radio-button>
-          <el-radio-button label="completed">完成</el-radio-button>
-          <el-radio-button label="error">错误</el-radio-button>
-        </el-radio-group>
-        <div class="filter-right">
-          <el-select v-model="categoryFilter" placeholder="分类筛选" clearable size="small" style="width: 140px;" v-if="categories.length > 0">
-            <el-option v-for="cat in categories" :key="cat" :label="cat" :value="cat" />
-          </el-select>
-          <el-input
-            v-model="searchKeyword"
-            placeholder="搜索任务名称..."
-            clearable
-            size="small"
-            style="width: 200px"
-          >
-            <template #prefix>
-              <LucideIcon name="Search" size="14" />
-            </template>
-          </el-input>
+    <div class="g-card p-5 max-md:p-3">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4 px-4 py-3 bg-gray-50 rounded-md">
+        <div class="flex items-center flex-wrap rounded bg-white shadow-border-light p-0.5">
+          <button
+            v-for="opt in [
+              { value: 'all', label: '全部' },
+              { value: 'downloading', label: '下载中' },
+              { value: 'seeding', label: '做种' },
+              { value: 'queued', label: '排队' },
+              { value: 'paused', label: '暂停' },
+              { value: 'completed', label: '完成' },
+              { value: 'error', label: '错误' }
+            ]"
+            :key="opt.value"
+            type="button"
+            class="h-7 px-3 max-md:h-11 max-md:min-w-11 rounded text-[13px] font-medium transition-colors whitespace-nowrap"
+            :class="statusFilter === opt.value ? 'bg-gray-900 text-white' : 'text-gray-600 hover:text-gray-900'"
+            @click="statusFilter = opt.value"
+          >{{ opt.label }}</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <div v-if="categories.length > 0" class="w-[140px]">
+            <GSelect
+              v-model="categoryFilter"
+              :options="categories.map(c => ({ label: c, value: c }))"
+              placeholder="分类筛选"
+              clearable
+              size="small"
+            />
+          </div>
+          <div class="w-[200px]">
+            <GInput v-model="searchKeyword" placeholder="搜索任务名称..." clearable size="small" />
+          </div>
         </div>
       </div>
 
-      <el-table
-        :data="filteredTorrents"
-        style="width: 100%"
-        v-loading="loading"
-        :height="tableHeight"
-      >
-        <el-table-column prop="name" label="名称" min-width="300" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div class="torrent-name-cell">
-              <LucideIcon name="File" size="16" class="file-icon" />
-              <span>{{ row.name }}</span>
+      <div class="overflow-y-auto" :style="{ maxHeight: tableHeight }">
+        <GTable
+          card-on-mobile
+          :data="filteredTorrents"
+          :columns="[
+            { key: 'name', label: '名称', slot: 'name', cardPriority: 'primary' },
+            { key: 'size', label: '大小', width: '100px', slot: 'size' },
+            { key: 'progress', label: '进度', width: '180px', slot: 'progress' },
+            { key: 'dlspeed', label: '下载速度', width: '120px', slot: 'dlspeed' },
+            { key: 'state', label: '状态', width: '110px', slot: 'state' },
+            { key: 'ops', label: '操作', width: '200px', align: 'center', slot: 'ops' }
+          ]"
+          row-key="hash"
+          :loading="loading"
+          empty-text="暂无下载任务"
+          class="[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50"
+        >
+          <template #cell-name="{ row }">
+            <div class="flex items-center gap-2 min-w-0">
+              <LucideIcon name="File" :size="16" class="text-gray-500 shrink-0" />
+              <span class="truncate" :title="row.name">{{ row.name }}</span>
             </div>
           </template>
-        </el-table-column>
-        <el-table-column prop="size" label="大小" width="100">
-          <template #default="{ row }">{{ formatBytes(row.size) }}</template>
-        </el-table-column>
-        <el-table-column prop="progress" label="进度" width="180">
-          <template #default="{ row }">
-            <el-progress :percentage="Math.round(row.progress * 100)" :status="getProgressStatus(row)" :stroke-width="6" />
+          <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
+          <template #cell-progress="{ row }">
+            <GProgress :percentage="Math.round(row.progress * 100)" :status="getProgressStatus(row)" />
           </template>
-        </el-table-column>
-        <el-table-column prop="dlspeed" label="下载速度" width="120">
-          <template #default="{ row }">
-            <span :class="{ 'speed-active': row.dlspeed > 0 }">{{ formatSpeed(row.dlspeed) }}</span>
+          <template #cell-dlspeed="{ row }">
+            <span :class="{ 'text-success font-medium': row.dlspeed > 0 }">{{ formatSpeed(row.dlspeed) }}</span>
           </template>
-        </el-table-column>
-        <el-table-column prop="state" label="状态" width="110">
-          <template #default="{ row }">
-            <el-tag :type="getStateType(row.state)" size="small" effect="light">{{ getStateText(row.state) }}</el-tag>
+          <template #cell-state="{ row }">
+            <GTag :type="{ primary: 'blue', success: 'success', warning: 'warning', info: 'info', danger: 'danger' }[getStateType(row.state)] || 'info'">
+              {{ getStateText(row.state) }}
+            </GTag>
           </template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right" align="center">
-          <template #default="{ row }">
-            <div class="action-buttons">
-              <el-button size="small" @click="showFilesDialog(row)" circle class="btn-icon-action">
-                <LucideIcon name="File" size="14" />
-              </el-button>
-              <el-button size="small" @click="showRenameDialog(row)" circle class="btn-icon-action">
-                <LucideIcon name="Pencil" size="14" />
-              </el-button>
-              <el-button 
-                size="small" 
-                @click="toggleTorrent(row)" 
-                circle 
-                :class="isPaused(row) ? 'btn-icon-success' : 'btn-icon-warning'"
+          <template #cell-ops="{ row }">
+            <div v-if="isMobile" class="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                class="h-11 min-w-11 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 transition-colors"
+                :class="isPaused(row) ? 'text-success-text' : 'text-warning-text'"
+                :aria-label="isPaused(row) ? '继续种子' : '暂停种子'"
+                @click="toggleTorrent(row)"
               >
-                <LucideIcon :name="isPaused(row) ? 'Play' : 'Pause'" size="14" />
-              </el-button>
-              <el-button size="small" @click="confirmDeleteTorrent(row)" circle class="btn-icon-delete">
-                <LucideIcon name="Trash2" size="14" />
-              </el-button>
+                <LucideIcon :name="isPaused(row) ? 'Play' : 'Pause'" :size="16" />
+              </button>
+              <GDropdown
+                placement="bottom-end"
+                :items="[
+                  { label: '查看种子文件', command: 'files' },
+                  { label: '重命名种子', command: 'rename' },
+                  { label: isPaused(row) ? '继续' : '暂停', command: 'toggle' },
+                  { label: '删除', command: 'delete', danger: true, divided: true }
+                ]"
+                @command="(cmd) => onTorrentMobileCommand(cmd, row)"
+              >
+                <template #trigger>
+                  <button type="button" class="w-11 h-11 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500" aria-label="更多种子操作">
+                    <LucideIcon name="MoreHorizontal" :size="18" />
+                  </button>
+                </template>
+              </GDropdown>
+            </div>
+            <div v-else class="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                class="w-8 h-8 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+                aria-label="查看种子文件"
+                @click="showFilesDialog(row)"
+              >
+                <LucideIcon name="File" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="w-8 h-8 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+                aria-label="重命名种子"
+                @click="showRenameDialog(row)"
+              >
+                <LucideIcon name="Pencil" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="w-8 h-8 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 transition-colors"
+                :class="isPaused(row) ? 'hover:bg-success-light hover:text-success-text' : 'hover:bg-warning-light hover:text-warning-text'"
+                aria-label="暂停或继续种子"
+                @click="toggleTorrent(row)"
+              >
+                <LucideIcon :name="isPaused(row) ? 'Play' : 'Pause'" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="w-8 h-8 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 hover:bg-danger-light hover:text-danger-text transition-colors"
+                aria-label="删除种子"
+                @click="confirmDeleteTorrent(row)"
+              >
+                <LucideIcon name="Trash2" :size="14" />
+              </button>
             </div>
           </template>
-        </el-table-column>
-        <template #empty>
-          <el-empty description="暂无下载任务" :image-size="100" />
-        </template>
-      </el-table>
+        </GTable>
+      </div>
     </div>
 
-    <!-- ====== 高频弹窗（保留） ====== -->
-
     <!-- 添加任务弹窗 -->
-    <el-dialog v-model="addTorrentDialogVisible" title="添加下载任务" width="680px" class="modern-dialog" destroy-on-close>
-      <el-tabs v-model="addTorrentTab" type="card">
-        <el-tab-pane label="链接" name="url">
-          <el-form :model="addTorrentForm" label-width="110px">
-            <el-form-item label="链接">
-              <el-input v-model="addTorrentForm.url" type="textarea" :rows="3" placeholder="磁力链接、ed2k链接或种子URL" />
-            </el-form-item>
-          </el-form>
-        </el-tab-pane>
-        <el-tab-pane label="文件" name="file">
-          <el-upload drag :auto-upload="false" :limit="1" :on-change="onTorrentFileSelected" :on-remove="onTorrentFileRemoved">
-            <LucideIcon name="CloudUpload" size="24" />
-            <div class="el-upload__text">拖拽种子文件到这里，或点击选择</div>
-          </el-upload>
-        </el-tab-pane>
-      </el-tabs>
-      <el-form :model="addTorrentForm" label-position="top" style="margin-top: 16px">
-        <div class="form-row">
-          <el-form-item label="保存路径" style="flex: 1">
-            <el-input v-model="addTorrentForm.savePath" placeholder="留空使用默认路径" />
-          </el-form-item>
-          <el-form-item label="分类" style="flex: 0 0 160px">
-            <el-select v-model="addTorrentForm.category" filterable allow-create default-first-option placeholder="可选" style="width: 100%">
-              <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
-            </el-select>
-          </el-form-item>
+    <GDialog v-model="addTorrentDialogVisible" title="添加下载任务" width="760px">
+      <GTabs v-model="addTorrentTab" :tabs="[{ label: '链接', name: 'url' }, { label: '文件', name: 'file' }]">
+        <div v-if="addTorrentTab === 'url'">
+          <label class="g-label">链接</label>
+          <GTextarea v-model="addTorrentForm.url" :rows="3" placeholder="磁力链接、ed2k链接或种子URL" />
         </div>
-        <div class="form-row">
-          <el-form-item label="内容布局" style="flex: 1">
-            <el-select v-model="addTorrentForm.contentLayout" placeholder="可选" style="width: 100%">
-              <el-option label="原始(Original)" value="Original" />
-              <el-option label="子文件夹(Subfolder)" value="Subfolder" />
-              <el-option label="不建文件夹(NoSubfolder)" value="NoSubfolder" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="标签" style="flex: 1">
-            <el-input v-model="addTorrentForm.tags" placeholder="可选，多个标签用逗号分隔" />
-          </el-form-item>
+        <div v-else>
+          <label
+            class="flex flex-col items-center justify-center gap-2 px-4 py-8 rounded-lg bg-gray-50 border-2 border-dashed border-gray-100 text-center cursor-pointer transition-colors hover:border-link"
+            @dragover.prevent
+            @drop.prevent="onTorrentFileSelected($event.dataTransfer.files[0])"
+          >
+            <input type="file" accept=".torrent" class="hidden" @change="onTorrentFileSelected($event.target.files[0]); $event.target.value = ''" />
+            <LucideIcon name="CloudUpload" :size="24" class="text-gray-400" />
+            <span class="text-sm text-gray-600"><span class="desktop-only-hint">拖拽种子文件到这里，或</span>点击选择</span>
+          </label>
+          <div v-if="addTorrentForm.file" class="mt-2 flex items-center gap-2 text-sm text-gray-600">
+            <LucideIcon name="File" :size="14" class="text-gray-400 shrink-0" />
+            <span class="truncate">{{ addTorrentForm.file.name }}</span>
+            <button type="button" class="text-link hover:text-link-hover shrink-0" @click="onTorrentFileRemoved">移除</button>
+          </div>
         </div>
-        <div class="form-row">
-          <el-form-item label="下载限速" style="flex: 1">
-            <el-input-number v-model="addTorrentForm.dlLimitKib" :min="0" :max="10485760" controls-position="right" placeholder="不限制" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="上传限速" style="flex: 1">
-            <el-input-number v-model="addTorrentForm.upLimitKib" :min="0" :max="10485760" controls-position="right" placeholder="不限制" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="做种比率" style="flex: 1">
-            <el-input-number v-model="addTorrentForm.ratioLimit" :min="0" :max="999" :step="0.1" controls-position="right" placeholder="不限制" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="做种时间(分)" style="flex: 1">
-            <el-input-number v-model="addTorrentForm.seedingTimeLimitMinutes" :min="0" :max="525600" controls-position="right" placeholder="不限制" style="width: 100%" />
-          </el-form-item>
+      </GTabs>
+      <div class="mt-4 space-y-4">
+        <div class="flex gap-4 max-sm:flex-col">
+          <div class="flex-1">
+            <label class="g-label">保存路径</label>
+            <GInput v-model="addTorrentForm.savePath" placeholder="留空使用默认路径" />
+          </div>
+          <div class="sm:w-[160px] sm:flex-none">
+            <label class="g-label">分类</label>
+            <input
+              v-model="addTorrentForm.category"
+              list="qb-add-category-options"
+              placeholder="可选"
+              class="w-full h-9 px-3 text-sm bg-white text-gray-900 placeholder:text-gray-400 rounded shadow-border-light"
+            />
+            <datalist id="qb-add-category-options">
+              <option v-for="c in categories" :key="c" :value="c" />
+            </datalist>
+          </div>
         </div>
-        <div class="switch-row">
-          <el-switch v-model="addTorrentForm.paused" active-text="暂停添加" inactive-text="立即下载" />
-          <el-switch v-model="addTorrentForm.skipChecking" active-text="跳过校验" inactive-text="需要校验" />
-          <el-switch v-model="addTorrentForm.sequentialDownload" active-text="顺序下载" inactive-text="同时下载" />
-          <el-switch v-model="addTorrentForm.firstLastPiecePrio" active-text="首末优先" inactive-text="普通" />
+        <div class="flex gap-4 max-sm:flex-col">
+          <div class="flex-1">
+            <label class="g-label">内容布局</label>
+            <GSelect
+              v-model="addTorrentForm.contentLayout"
+              :options="[
+                { label: '原始(Original)', value: 'Original' },
+                { label: '子文件夹(Subfolder)', value: 'Subfolder' },
+                { label: '不建文件夹(NoSubfolder)', value: 'NoSubfolder' }
+              ]"
+              placeholder="可选"
+            />
+          </div>
+          <div class="flex-1">
+            <label class="g-label">标签</label>
+            <GInput v-model="addTorrentForm.tags" placeholder="可选，多个标签用逗号分隔" />
+          </div>
         </div>
-      </el-form>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label class="g-label">下载限速</label>
+            <GInputNumber v-model="addTorrentForm.dlLimitKib" :min="0" :max="10485760" />
+          </div>
+          <div>
+            <label class="g-label">上传限速</label>
+            <GInputNumber v-model="addTorrentForm.upLimitKib" :min="0" :max="10485760" />
+          </div>
+          <div>
+            <label class="g-label">做种比率</label>
+            <GInputNumber v-model="addTorrentForm.ratioLimit" :min="0" :max="999" :step="0.1" />
+          </div>
+          <div>
+            <label class="g-label">做种时间(分)</label>
+            <GInputNumber v-model="addTorrentForm.seedingTimeLimitMinutes" :min="0" :max="525600" />
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-x-6 gap-y-2 pt-2">
+          <div class="flex items-center gap-2">
+            <GSwitch v-model="addTorrentForm.paused" />
+            <span class="text-sm text-gray-600">{{ addTorrentForm.paused ? '暂停添加' : '立即下载' }}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <GSwitch v-model="addTorrentForm.skipChecking" />
+            <span class="text-sm text-gray-600">{{ addTorrentForm.skipChecking ? '跳过校验' : '需要校验' }}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <GSwitch v-model="addTorrentForm.sequentialDownload" />
+            <span class="text-sm text-gray-600">{{ addTorrentForm.sequentialDownload ? '顺序下载' : '同时下载' }}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <GSwitch v-model="addTorrentForm.firstLastPiecePrio" />
+            <span class="text-sm text-gray-600">{{ addTorrentForm.firstLastPiecePrio ? '首末优先' : '普通' }}</span>
+          </div>
+        </div>
+      </div>
       <template #footer>
-        <el-button @click="addTorrentDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="addTorrent" :loading="addingTorrent">添加</el-button>
+        <GButton @click="addTorrentDialogVisible = false">取消</GButton>
+        <GButton type="primary" :loading="addingTorrent" @click="addTorrent">添加</GButton>
       </template>
-    </el-dialog>
+    </GDialog>
 
     <!-- 文件列表弹窗 -->
-    <el-dialog v-model="filesDialogVisible" title="文件列表" width="700px" class="modern-dialog">
-      <el-table :data="torrentFiles" style="width: 100%" max-height="400">
-        <el-table-column prop="name" label="文件名" min-width="300" show-overflow-tooltip />
-        <el-table-column prop="size" label="大小" width="100">
-          <template #default="{ row }">{{ formatBytes(row.size) }}</template>
-        </el-table-column>
-        <el-table-column prop="progress" label="进度" width="120">
-          <template #default="{ row }">
-            <el-progress :percentage="Math.round(row.progress * 100)" :stroke-width="4" />
+    <GDialog v-model="filesDialogVisible" title="文件列表" width="760px">
+      <div class="max-h-[400px] overflow-y-auto">
+        <GTable
+          :data="torrentFiles"
+          :columns="[
+            { key: 'name', label: '文件名', slot: 'name' },
+            { key: 'size', label: '大小', width: '100px', slot: 'size' },
+            { key: 'progress', label: '进度', width: '120px', slot: 'progress' },
+            { key: 'priority', label: '优先级', width: '100px', slot: 'priority' },
+            { key: 'ops', label: '操作', width: '120px', align: 'center', slot: 'ops', stickyRight: true }
+          ]"
+          row-key="index"
+          class="[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50"
+        >
+          <template #cell-name="{ row }">
+            <span class="block truncate" :title="row.name">{{ row.name }}</span>
           </template>
-        </el-table-column>
-        <el-table-column prop="priority" label="优先级" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getPriorityType(row.priority)" size="small">{{ getPriorityText(row.priority) }}</el-tag>
+          <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
+          <template #cell-progress="{ row }">
+            <GProgress :percentage="Math.round(row.progress * 100)" />
           </template>
-        </el-table-column>
-        <el-table-column label="操作" width="120" align="center">
-          <template #default="{ row }">
-            <el-button size="small" @click="toggleFileDownload(row)" plain>{{ row.priority === 0 ? '恢复下载' : '暂停下载' }}</el-button>
+          <template #cell-priority="{ row }">
+            <GTag :type="getPriorityType(row.priority)">{{ getPriorityText(row.priority) }}</GTag>
           </template>
-        </el-table-column>
-      </el-table>
-    </el-dialog>
+          <template #cell-ops="{ row }">
+            <GButton size="small" @click="toggleFileDownload(row)">{{ row.priority === 0 ? '恢复下载' : '暂停下载' }}</GButton>
+          </template>
+        </GTable>
+      </div>
+    </GDialog>
 
     <!-- 重命名弹窗 -->
-    <el-dialog v-model="renameDialogVisible" title="重命名任务" width="520px" class="modern-dialog">
-      <el-form label-width="110px">
-        <el-form-item label="新名称">
-          <el-input v-model="renameForm.name" placeholder="请输入新名称" />
-        </el-form-item>
-      </el-form>
+    <GDialog v-model="renameDialogVisible" title="重命名任务" width="480px">
+      <label class="g-label">新名称</label>
+      <GInput v-model="renameForm.name" placeholder="请输入新名称" />
       <template #footer>
-        <el-button @click="renameDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitRenameTorrent" :loading="renamingTorrent">保存</el-button>
+        <GButton @click="renameDialogVisible = false">取消</GButton>
+        <GButton type="primary" :loading="renamingTorrent" @click="submitRenameTorrent">保存</GButton>
       </template>
-    </el-dialog>
+    </GDialog>
 
-    <!-- ====== 设置抽屉 ====== -->
-    <el-drawer v-model="settingsDrawerVisible" title="设置" size="680px" direction="rtl" destroy-on-close>
-      <el-tabs v-model="settingsTab" tab-position="left">
-        <!-- 账户管理 -->
-        <el-tab-pane label="账户管理" name="accounts">
-          <div style="display: flex; justify-content: flex-end; margin-bottom: 16px">
-            <el-button type="primary" size="small" @click="showAccountDialog()">
-              <LucideIcon name="Plus" size="14" /> 添加账户
-            </el-button>
-          </div>
-          <el-table :data="accounts" style="width: 100%" size="small">
-            <el-table-column prop="name" label="名称" min-width="120" />
-            <el-table-column prop="serverUrl" label="服务器" min-width="200" show-overflow-tooltip />
-            <el-table-column prop="enabled" label="状态" width="80">
-              <template #default="{ row }">
-                <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '启用' : '禁用' }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="100" align="center">
-              <template #default="{ row }">
-                <el-button size="small" @click="showAccountDialog(row)" circle plain>
-                  <LucideIcon name="Pencil" size="14" />
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-
-          <!-- 账户编辑内联 -->
-          <el-dialog v-model="accountDialogVisible" :title="editingAccount?.id ? '编辑账户' : '添加账户'" width="520px" :close-on-click-modal="false" append-to-body destroy-on-close>
-            <el-form :model="accountForm" label-position="top">
-              <div class="form-row">
-                <el-form-item label="名称" style="flex: 1">
-                  <el-input v-model="accountForm.name" placeholder="如：主下载器" />
-                </el-form-item>
-                <el-form-item label="启用" style="flex: 0 0 100px">
-                  <el-switch v-model="accountForm.enabled" active-text="启用" inactive-text="禁用" />
-                </el-form-item>
-              </div>
-              <el-form-item label="服务器地址">
-                <el-input v-model="accountForm.serverUrl" placeholder="如：http://192.168.1.1:8080" />
-              </el-form-item>
-              <div class="form-row">
-                <el-form-item label="用户名" style="flex: 1">
-                  <el-input v-model="accountForm.username" placeholder="qBittorrent用户名" />
-                </el-form-item>
-                <el-form-item label="密码" style="flex: 1">
-                  <el-input v-model="accountForm.password" type="password" show-password placeholder="qBittorrent密码" />
-                </el-form-item>
-              </div>
-              <el-form-item label="默认保存路径">
-                <el-input v-model="accountForm.defaultSavePath" placeholder="如：/downloads" />
-              </el-form-item>
-              <el-form-item label="自动处理排除">
-                <div style="display: flex; align-items: center; gap: 10px">
-                  <el-switch v-model="accountForm.autoProcessExcluded" active-text="开启" inactive-text="关闭" />
-                  <el-input-number v-if="accountForm.autoProcessExcluded" v-model="accountForm.processExcludedIntervalMinutes" :min="1" :max="10080" controls-position="right" style="width: 140px" />
-                  <span v-if="accountForm.autoProcessExcluded" style="font-size: 13px; color: var(--gray-500)">分钟</span>
-                </div>
-              </el-form-item>
-            </el-form>
-            <template #footer>
-              <el-button @click="accountDialogVisible = false">取消</el-button>
-              <el-button type="primary" @click="saveAccount" :loading="savingAccount">保存</el-button>
-            </template>
-          </el-dialog>
-        </el-tab-pane>
-
-        <!-- 排除规则 -->
-        <el-tab-pane label="排除规则" name="excluded">
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px">
-            <el-input v-model="newExcludedTerm" placeholder="输入排除关键词" style="width: 200px" @keyup.enter="addExcludedTerm" />
-            <el-button type="primary" size="small" @click="addExcludedTerm" :disabled="!newExcludedTerm.trim()">添加</el-button>
-            <div style="flex: 1"></div>
-            <el-button size="small" @click="processExcluded" :disabled="!selectedAccount" :loading="processingExcluded" plain>执行排除</el-button>
-            <el-button size="small" @click="exportExcludedTermsToFile" plain>导出</el-button>
-            <el-button size="small" @click="triggerImportExcludedTerms" plain>导入</el-button>
-          </div>
-          <input ref="excludedImportInputRef" type="file" accept="application/json" style="display: none" @change="handleExcludedImportChange" />
-          <el-table :data="excludedTerms" style="width: 100%" max-height="400" size="small">
-            <el-table-column prop="term" label="关键词" />
-            <el-table-column prop="description" label="描述" />
-            <el-table-column label="操作" width="80" align="center">
-              <template #default="{ row }">
-                <el-button class="btn-danger-light" size="small" @click="removeExcludedTerm(row.id)" circle>
-                  <LucideIcon name="Trash2" size="14" />
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
-
-        <!-- Emby联动 -->
-        <el-tab-pane label="Emby联动" name="emby">
-          <div style="margin-bottom: 16px">
-            <h4 style="margin: 0 0 12px 0; color: var(--gray-900);">映射列表</h4>
-            <el-table :data="embyMappings" style="width: 100%" max-height="240" size="small">
-              <el-table-column prop="libraryName" label="媒体库" min-width="120" show-overflow-tooltip />
-              <el-table-column prop="qbCategory" label="分类" min-width="100" show-overflow-tooltip />
-              <el-table-column prop="downloadPath" label="下载路径" min-width="160" show-overflow-tooltip />
-              <el-table-column prop="autoRefresh" label="刷新" width="60">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="row.autoRefresh ? 'success' : 'info'">{{ row.autoRefresh ? '是' : '否' }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="syncDelete" label="联删" width="60">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="row.syncDelete ? 'warning' : 'info'">{{ row.syncDelete ? '是' : '否' }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="" width="60" align="center">
-                <template #default="{ row }">
-                  <el-button class="btn-danger-light" size="small" @click="deleteEmbyMapping(row.id)" circle>
-                    <LucideIcon name="Trash2" size="14" />
-                  </el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-          <h4 style="margin: 0 0 12px 0; color: var(--gray-900);">新增映射</h4>
-          <el-form :model="embyMappingForm" label-width="80px" size="small">
-            <el-form-item label="Emby账号">
-              <el-select v-model="embyMappingForm.embyAccountId" filterable style="width: 100%" @change="handleEmbyAccountChange">
-                <el-option v-for="a in embyAccounts" :key="a.id" :label="`${a.name} (${a.status || ''})`" :value="a.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="Emby用户">
-              <el-select v-model="embyMappingForm.userId" filterable style="width: 100%" @change="handleEmbyUserChange" :disabled="!embyMappingForm.embyAccountId">
-                <el-option v-for="u in embyUsers" :key="u.id" :label="u.name || u.id" :value="u.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="媒体库">
-              <el-select v-model="embyMappingForm.libraryId" filterable style="width: 100%" :disabled="!embyMappingForm.userId" @change="handleLibraryChange">
-                <el-option v-for="l in embyLibraries" :key="l.id" :label="l.name || l.id" :value="l.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="分类">
-              <el-select v-model="embyMappingForm.qbCategory" filterable allow-create default-first-option placeholder="可选" style="width: 100%">
-                <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="下载路径">
-              <el-input v-model="embyMappingForm.downloadPath" placeholder="例如：D:\\Downloads\\Movies" />
-            </el-form-item>
-            <div class="form-row" style="gap: 24px">
-              <el-form-item label="完成刷新"><el-switch v-model="embyMappingForm.autoRefresh" /></el-form-item>
-              <el-form-item label="联删种子"><el-switch v-model="embyMappingForm.syncDelete" /></el-form-item>
+    <!-- 设置抽屉 -->
+    <GDrawer v-model="settingsDrawerVisible" title="设置" size="680px">
+      <div class="flex gap-5">
+        <nav class="w-24 shrink-0 flex flex-col gap-1">
+          <button
+            v-for="tab in [
+              { name: 'accounts', label: '账户管理' },
+              { name: 'excluded', label: '排除规则' },
+              { name: 'emby', label: 'Emby联动' },
+              { name: 'speed', label: '全局限速' },
+              { name: 'preferences', label: '全局设置' },
+              { name: 'logs', label: 'qB日志' }
+            ]"
+            :key="tab.name"
+            type="button"
+            class="px-3 py-2 rounded text-sm text-left transition-colors whitespace-nowrap"
+            :class="settingsTab === tab.name ? 'bg-gray-100 text-gray-900 font-semibold' : 'text-gray-600 hover:bg-gray-50'"
+            @click="settingsTab = tab.name"
+          >{{ tab.label }}</button>
+        </nav>
+        <div class="flex-1 min-w-0">
+          <!-- 账户管理 -->
+          <div v-if="settingsTab === 'accounts'">
+            <div class="flex justify-end mb-4">
+              <GButton type="primary" size="small" icon="Plus" @click="showAccountDialog()">添加账户</GButton>
             </div>
-          </el-form>
-          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px">
-            <el-button size="small" @click="resetEmbyMappingForm">重置</el-button>
-            <el-button type="primary" size="small" @click="createEmbyMapping" :disabled="!selectedAccount">保存</el-button>
-          </div>
-        </el-tab-pane>
-
-        <!-- 全局限速 -->
-        <el-tab-pane label="全局限速" name="speed">
-          <el-form label-width="130px">
-            <el-form-item label="限速模式">
-              <div style="display: flex; align-items: center; gap: 10px">
-                <el-tag :type="transferLimits.speedLimitsMode === 1 ? 'success' : 'info'">
-                  {{ transferLimits.speedLimitsMode === 1 ? '已开启' : '已关闭' }}
-                </el-tag>
-                <el-button size="small" @click="toggleGlobalSpeedMode">切换</el-button>
-              </div>
-            </el-form-item>
-            <el-form-item label="下载限速(KiB/s)">
-              <el-input-number v-model="globalSpeedForm.downloadLimitKib" :min="0" :max="10485760" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="上传限速(KiB/s)">
-              <el-input-number v-model="globalSpeedForm.uploadLimitKib" :min="0" :max="10485760" style="width: 100%" />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="applyGlobalSpeedLimits">保存</el-button>
-            </el-form-item>
-          </el-form>
-        </el-tab-pane>
-
-        <!-- 全局设置 -->
-        <el-tab-pane label="全局设置" name="preferences">
-          <el-form v-loading="preferencesLoading" label-width="150px">
-            <el-form-item label="启用队列">
-              <el-switch v-model="preferencesForm.queueing_enabled" />
-            </el-form-item>
-            <el-form-item label="最大活动下载数">
-              <el-input-number v-model="preferencesForm.max_active_downloads" :min="0" :max="999" />
-            </el-form-item>
-            <el-form-item label="最大活动上传数">
-              <el-input-number v-model="preferencesForm.max_active_uploads" :min="0" :max="999" />
-            </el-form-item>
-            <el-form-item label="最大活动Torrent数">
-              <el-input-number v-model="preferencesForm.max_active_torrents" :min="0" :max="999" />
-            </el-form-item>
-            <el-form-item label="做种比率限制">
-              <el-switch v-model="preferencesForm.max_ratio_enabled" />
-            </el-form-item>
-            <el-form-item label="最大做种比率" v-if="preferencesForm.max_ratio_enabled">
-              <el-input-number v-model="preferencesForm.max_ratio" :min="0" :max="999" :step="0.1" />
-            </el-form-item>
-            <el-form-item label="做种时间限制">
-              <el-switch v-model="preferencesForm.max_seeding_time_enabled" />
-            </el-form-item>
-            <el-form-item label="最大做种时间(分)" v-if="preferencesForm.max_seeding_time_enabled">
-              <el-input-number v-model="preferencesForm.max_seeding_time" :min="0" :max="525600" />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="savePreferences" :loading="preferencesSaving">保存</el-button>
-            </el-form-item>
-          </el-form>
-        </el-tab-pane>
-
-        <!-- qB日志 -->
-        <el-tab-pane label="qB日志" name="logs">
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px">
-            <el-switch v-model="qbLogAutoRefresh" active-text="自动刷新" inactive-text="手动" />
-            <el-checkbox v-model="qbLogLevels.normal">普通</el-checkbox>
-            <el-checkbox v-model="qbLogLevels.info">信息</el-checkbox>
-            <el-checkbox v-model="qbLogLevels.warning">警告</el-checkbox>
-            <el-checkbox v-model="qbLogLevels.critical">严重</el-checkbox>
-            <el-button size="small" @click="fetchQbLogs" :loading="qbLogLoading">拉取</el-button>
-            <el-button size="small" @click="clearQbLogs" plain>清空</el-button>
-          </div>
-          <el-table :data="qbLogs" style="width: 100%" height="420" v-loading="qbLogLoading" size="small">
-            <el-table-column prop="timestamp" label="时间" width="170" />
-            <el-table-column prop="type" label="级别" width="70">
-              <template #default="{ row }">
-                <el-tag :type="getLogTypeTag(row.type)" size="small">{{ getLogTypeText(row.type) }}</el-tag>
+            <GTable
+              :data="accounts"
+              :columns="[
+                { key: 'name', label: '名称' },
+                { key: 'serverUrl', label: '服务器', slot: 'serverUrl' },
+                { key: 'enabled', label: '状态', width: '80px', slot: 'enabled' },
+                { key: 'ops', label: '操作', width: '120px', align: 'center', slot: 'ops', stickyRight: true }
+              ]"
+              row-key="id"
+            >
+              <template #cell-serverUrl="{ row }">
+                <span class="block truncate" :title="row.serverUrl">{{ row.serverUrl }}</span>
               </template>
-            </el-table-column>
-            <el-table-column prop="message" label="内容" min-width="300" show-overflow-tooltip />
-          </el-table>
-        </el-tab-pane>
-      </el-tabs>
-    </el-drawer>
+              <template #cell-enabled="{ row }">
+                <GTag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '启用' : '禁用' }}</GTag>
+              </template>
+              <template #cell-ops="{ row }">
+                <button
+                  type="button"
+                  class="w-8 h-8 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+                  @click="showAccountDialog(row)"
+                >
+                  <LucideIcon name="Pencil" :size="14" />
+                </button>
+              </template>
+            </GTable>
+          </div>
+
+          <!-- 排除规则 -->
+          <div v-else-if="settingsTab === 'excluded'">
+            <div class="flex flex-wrap items-center gap-2 mb-4">
+              <div class="w-[200px]">
+                <GInput v-model="newExcludedTerm" placeholder="输入排除关键词" @enter="addExcludedTerm" />
+              </div>
+              <GButton type="primary" size="small" :disabled="!newExcludedTerm.trim()" @click="addExcludedTerm">添加</GButton>
+              <div class="flex-1"></div>
+              <GButton size="small" :disabled="!selectedAccount" :loading="processingExcluded" @click="processExcluded">执行排除</GButton>
+              <GButton size="small" @click="exportExcludedTermsToFile">导出</GButton>
+              <GButton size="small" @click="triggerImportExcludedTerms">导入</GButton>
+            </div>
+            <input ref="excludedImportInputRef" type="file" accept="application/json" class="hidden" @change="handleExcludedImportChange" />
+            <div class="max-h-[400px] overflow-y-auto">
+              <GTable
+                :data="excludedTerms"
+                :columns="[
+                  { key: 'term', label: '关键词' },
+                  { key: 'description', label: '描述' },
+                  { key: 'ops', label: '操作', width: '120px', align: 'center', slot: 'ops', stickyRight: true }
+                ]"
+                row-key="id"
+                class="[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50"
+              >
+                <template #cell-ops="{ row }">
+                  <button
+                    type="button"
+                    class="w-8 h-8 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 hover:bg-danger-light hover:text-danger-text transition-colors"
+                    @click="removeExcludedTerm(row.id)"
+                  >
+                    <LucideIcon name="Trash2" :size="14" />
+                  </button>
+                </template>
+              </GTable>
+            </div>
+          </div>
+
+          <!-- Emby联动 -->
+          <div v-else-if="settingsTab === 'emby'">
+            <div class="mb-4">
+              <h4 class="text-sm font-semibold text-gray-900 mb-3">映射列表</h4>
+              <div class="max-h-[240px] overflow-y-auto">
+                <GTable
+                  :data="embyMappings"
+                  :columns="[
+                    { key: 'libraryName', label: '媒体库', slot: 'libraryName' },
+                    { key: 'qbCategory', label: '分类', slot: 'qbCategory' },
+                    { key: 'downloadPath', label: '下载路径', slot: 'downloadPath' },
+                    { key: 'autoRefresh', label: '刷新', width: '60px', slot: 'autoRefresh' },
+                    { key: 'syncDelete', label: '联删', width: '60px', slot: 'syncDelete' },
+                    { key: 'ops', label: '', width: '120px', align: 'center', slot: 'ops', stickyRight: true }
+                  ]"
+                  row-key="id"
+                  class="[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50"
+                >
+                  <template #cell-libraryName="{ row }">
+                    <span class="block truncate" :title="row.libraryName">{{ row.libraryName }}</span>
+                  </template>
+                  <template #cell-qbCategory="{ row }">
+                    <span class="block truncate" :title="row.qbCategory">{{ row.qbCategory }}</span>
+                  </template>
+                  <template #cell-downloadPath="{ row }">
+                    <span class="block truncate" :title="row.downloadPath">{{ row.downloadPath }}</span>
+                  </template>
+                  <template #cell-autoRefresh="{ row }">
+                    <GTag :type="row.autoRefresh ? 'success' : 'info'">{{ row.autoRefresh ? '是' : '否' }}</GTag>
+                  </template>
+                  <template #cell-syncDelete="{ row }">
+                    <GTag :type="row.syncDelete ? 'warning' : 'info'">{{ row.syncDelete ? '是' : '否' }}</GTag>
+                  </template>
+                  <template #cell-ops="{ row }">
+                    <button
+                      type="button"
+                      class="w-8 h-8 inline-flex items-center justify-center rounded bg-white shadow-border-light text-gray-500 hover:bg-danger-light hover:text-danger-text transition-colors"
+                      @click="deleteEmbyMapping(row.id)"
+                    >
+                      <LucideIcon name="Trash2" :size="14" />
+                    </button>
+                  </template>
+                </GTable>
+              </div>
+            </div>
+            <h4 class="text-sm font-semibold text-gray-900 mb-3">新增映射</h4>
+            <div class="space-y-4">
+              <div>
+                <label class="g-label">Emby账号</label>
+                <GSelect
+                  v-model="embyMappingForm.embyAccountId"
+                  :options="embyAccounts.map(a => ({ label: `${a.name} (${a.status || ''})`, value: a.id }))"
+                  @change="handleEmbyAccountChange"
+                />
+              </div>
+              <div>
+                <label class="g-label">Emby用户</label>
+                <GSelect
+                  v-model="embyMappingForm.userId"
+                  :options="embyUsers.map(u => ({ label: u.name || u.id, value: u.id }))"
+                  :disabled="!embyMappingForm.embyAccountId"
+                  @change="handleEmbyUserChange"
+                />
+              </div>
+              <div>
+                <label class="g-label">媒体库</label>
+                <GSelect
+                  v-model="embyMappingForm.libraryId"
+                  :options="embyLibraries.map(l => ({ label: l.name || l.id, value: l.id }))"
+                  :disabled="!embyMappingForm.userId"
+                  @change="handleLibraryChange"
+                />
+              </div>
+              <div>
+                <label class="g-label">分类</label>
+                <input
+                  v-model="embyMappingForm.qbCategory"
+                  list="qb-emby-category-options"
+                  placeholder="可选"
+                  class="w-full h-9 px-3 text-sm bg-white text-gray-900 placeholder:text-gray-400 rounded shadow-border-light"
+                />
+                <datalist id="qb-emby-category-options">
+                  <option v-for="c in categories" :key="c" :value="c" />
+                </datalist>
+              </div>
+              <div>
+                <label class="g-label">下载路径</label>
+                <GInput v-model="embyMappingForm.downloadPath" placeholder="例如：D:\Downloads\Movies" />
+              </div>
+              <div class="flex gap-6">
+                <div>
+                  <label class="g-label">完成刷新</label>
+                  <GSwitch v-model="embyMappingForm.autoRefresh" />
+                </div>
+                <div>
+                  <label class="g-label">联删种子</label>
+                  <GSwitch v-model="embyMappingForm.syncDelete" />
+                </div>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 mt-3">
+              <GButton size="small" @click="resetEmbyMappingForm">重置</GButton>
+              <GButton type="primary" size="small" :disabled="!selectedAccount" @click="createEmbyMapping">保存</GButton>
+            </div>
+          </div>
+
+          <!-- 全局限速 -->
+          <div v-else-if="settingsTab === 'speed'">
+            <div class="space-y-4">
+              <div>
+                <label class="g-label">限速模式</label>
+                <div class="flex items-center gap-2.5">
+                  <GTag :type="transferLimits.speedLimitsMode === 1 ? 'success' : 'info'">
+                    {{ transferLimits.speedLimitsMode === 1 ? '已开启' : '已关闭' }}
+                  </GTag>
+                  <GButton size="small" @click="toggleGlobalSpeedMode">切换</GButton>
+                </div>
+              </div>
+              <div>
+                <label class="g-label">下载限速(KiB/s)</label>
+                <GInputNumber v-model="globalSpeedForm.downloadLimitKib" :min="0" :max="10485760" />
+              </div>
+              <div>
+                <label class="g-label">上传限速(KiB/s)</label>
+                <GInputNumber v-model="globalSpeedForm.uploadLimitKib" :min="0" :max="10485760" />
+              </div>
+              <div>
+                <GButton type="primary" @click="applyGlobalSpeedLimits">保存</GButton>
+              </div>
+            </div>
+          </div>
+
+          <!-- 全局设置 -->
+          <div v-else-if="settingsTab === 'preferences'" class="relative">
+            <div v-if="preferencesLoading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/70">
+              <GSpin text="加载中..." />
+            </div>
+            <div class="space-y-4">
+              <div>
+                <label class="g-label">启用队列</label>
+                <GSwitch v-model="preferencesForm.queueing_enabled" />
+              </div>
+              <div>
+                <label class="g-label">最大活动下载数</label>
+                <GInputNumber v-model="preferencesForm.max_active_downloads" :min="0" :max="999" />
+              </div>
+              <div>
+                <label class="g-label">最大活动上传数</label>
+                <GInputNumber v-model="preferencesForm.max_active_uploads" :min="0" :max="999" />
+              </div>
+              <div>
+                <label class="g-label">最大活动Torrent数</label>
+                <GInputNumber v-model="preferencesForm.max_active_torrents" :min="0" :max="999" />
+              </div>
+              <div>
+                <label class="g-label">做种比率限制</label>
+                <GSwitch v-model="preferencesForm.max_ratio_enabled" />
+              </div>
+              <div v-if="preferencesForm.max_ratio_enabled">
+                <label class="g-label">最大做种比率</label>
+                <GInputNumber v-model="preferencesForm.max_ratio" :min="0" :max="999" :step="0.1" />
+              </div>
+              <div>
+                <label class="g-label">做种时间限制</label>
+                <GSwitch v-model="preferencesForm.max_seeding_time_enabled" />
+              </div>
+              <div v-if="preferencesForm.max_seeding_time_enabled">
+                <label class="g-label">最大做种时间(分)</label>
+                <GInputNumber v-model="preferencesForm.max_seeding_time" :min="0" :max="525600" />
+              </div>
+              <div>
+                <GButton type="primary" :loading="preferencesSaving" @click="savePreferences">保存</GButton>
+              </div>
+            </div>
+          </div>
+
+          <!-- qB日志 -->
+          <div v-else-if="settingsTab === 'logs'">
+            <div class="flex flex-wrap items-center gap-2.5 mb-2.5">
+              <div class="flex items-center gap-2">
+                <GSwitch v-model="qbLogAutoRefresh" />
+                <span class="text-sm text-gray-600">{{ qbLogAutoRefresh ? '自动刷新' : '手动' }}</span>
+              </div>
+              <GCheckbox v-model="qbLogLevels.normal" label="普通" />
+              <GCheckbox v-model="qbLogLevels.info" label="信息" />
+              <GCheckbox v-model="qbLogLevels.warning" label="警告" />
+              <GCheckbox v-model="qbLogLevels.critical" label="严重" />
+              <GButton size="small" :loading="qbLogLoading" @click="fetchQbLogs">拉取</GButton>
+              <GButton size="small" @click="clearQbLogs">清空</GButton>
+            </div>
+            <div class="max-h-[420px] overflow-y-auto">
+              <GTable
+                card-on-mobile
+                :data="qbLogs"
+                :columns="[
+                  { key: 'timestamp', label: '时间', width: '170px' },
+                  { key: 'type', label: '级别', width: '70px', slot: 'type' },
+                  { key: 'message', label: '内容', slot: 'message', cardPriority: 'primary' }
+                ]"
+                row-key="id"
+                class="[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50"
+              >
+                <template #cell-type="{ row }">
+                  <GTag :type="getLogTypeTag(row.type)">{{ getLogTypeText(row.type) }}</GTag>
+                </template>
+                <template #cell-message="{ row }">
+                  <span class="block truncate" :title="row.message">{{ row.message }}</span>
+                </template>
+              </GTable>
+            </div>
+          </div>
+        </div>
+      </div>
+    </GDrawer>
+
+    <!-- 账户编辑弹窗 -->
+    <GDialog v-model="accountDialogVisible" :title="editingAccount?.id ? '编辑账户' : '添加账户'" width="480px" :close-on-overlay="false">
+      <div class="space-y-4">
+        <div class="flex gap-4 max-sm:flex-col">
+          <div class="flex-1">
+            <label class="g-label">名称</label>
+            <GInput v-model="accountForm.name" placeholder="如：主下载器" />
+          </div>
+          <div class="sm:w-[100px] sm:flex-none">
+            <label class="g-label">启用</label>
+            <div class="flex items-center gap-2 h-9">
+              <GSwitch v-model="accountForm.enabled" />
+              <span class="text-sm text-gray-600">{{ accountForm.enabled ? '启用' : '禁用' }}</span>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label class="g-label">服务器地址</label>
+          <GInput v-model="accountForm.serverUrl" placeholder="如：http://proxy.example.com:8080" />
+        </div>
+        <div class="flex gap-4 max-sm:flex-col">
+          <div class="flex-1">
+            <label class="g-label">用户名</label>
+            <GInput v-model="accountForm.username" placeholder="qBittorrent用户名" />
+          </div>
+          <div class="flex-1">
+            <label class="g-label">密码</label>
+            <GInput v-model="accountForm.password" type="password" placeholder="qBittorrent密码" />
+          </div>
+        </div>
+        <div>
+          <label class="g-label">默认保存路径</label>
+          <GInput v-model="accountForm.defaultSavePath" placeholder="如：/downloads" />
+        </div>
+        <div>
+          <label class="g-label">自动处理排除</label>
+          <div class="flex items-center gap-2.5">
+            <GSwitch v-model="accountForm.autoProcessExcluded" />
+            <span class="text-sm text-gray-600">{{ accountForm.autoProcessExcluded ? '开启' : '关闭' }}</span>
+            <template v-if="accountForm.autoProcessExcluded">
+              <div class="w-[140px]">
+                <GInputNumber v-model="accountForm.processExcludedIntervalMinutes" :min="1" :max="10080" />
+              </div>
+              <span class="text-[13px] text-gray-500">分钟</span>
+            </template>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <GButton @click="accountDialogVisible = false">取消</GButton>
+        <GButton type="primary" :loading="savingAccount" @click="saveAccount">保存</GButton>
+      </template>
+    </GDialog>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from '@/utils/toast'
+import { confirmDialog } from '@/utils/confirm'
+import {
+  GButton, GCheckbox, GDialog, GDrawer, GInput, GInputNumber, GProgress, GSelect,
+  GSpin, GSwitch, GTable, GTabs, GTag, GTextarea
+} from '@/components/ui'
+import GDropdown from '@/components/ui/GDropdown.vue'
+import { useIsMobile } from '@/composables/useIsMobile'
 import LucideIcon from '@/components/LucideIcon'
 import { Client } from '@stomp/stompjs'
 import {
@@ -529,6 +743,7 @@ import { embyAccountsApi } from '@/api/embyAccounts'
 import { embyToolsApi } from '@/api/embyTools'
 import { getWsBaseUrl } from '@/utils/desktopRuntime'
 import { embyLibraryMappingsApi } from '@/api/embyLibraryMappings'
+import { usePageRefresh } from '@/composables/usePageRefresh'
 
 const getAccountDisplayLabel = (acc) => {
   if (!acc) return ''
@@ -537,6 +752,8 @@ const getAccountDisplayLabel = (acc) => {
   if (name && url) return `${name} (${url})`
   return name || url
 }
+
+const isMobile = useIsMobile()
 
 const accounts = ref([])
 const selectedAccount = ref(null)
@@ -558,7 +775,15 @@ const categoryFilter = ref('')
 const settingsDrawerVisible = ref(false)
 const settingsTab = ref('accounts')
 const searchKeyword = ref('')
-const tableHeight = ref('calc(100vh - 420px)')
+const tableHeight = computed(() => (isMobile.value ? undefined : 'calc(100dvh - 420px)'))
+
+// 移动端卡片行尾只留「主操作 + ⋯」，其余入口与桌面按钮共用同一批 handler。
+const onTorrentMobileCommand = (command, row) => {
+  if (command === 'files') showFilesDialog(row)
+  else if (command === 'rename') showRenameDialog(row)
+  else if (command === 'toggle') toggleTorrent(row)
+  else if (command === 'delete') confirmDeleteTorrent(row)
+}
 
 const accountDialogVisible = ref(false)
 const addTorrentDialogVisible = ref(false)
@@ -732,11 +957,11 @@ const createEmbyMapping = async () => {
   if (!selectedAccount.value) return
   const f = embyMappingForm.value
   if (!f.embyAccountId || !f.libraryId || !f.libraryName) {
-    ElMessage.warning('请完善映射信息')
+    toast.warning('请完善映射信息')
     return
   }
   if (!String(f.qbCategory || '').trim() && !String(f.downloadPath || '').trim()) {
-    ElMessage.warning('请填写分类或下载路径')
+    toast.warning('请填写分类或下载路径')
     return
   }
   const res = await embyLibraryMappingsApi.create({
@@ -750,20 +975,20 @@ const createEmbyMapping = async () => {
     syncDelete: f.syncDelete
   })
   if (res.success) {
-    ElMessage.success('保存成功')
+    toast.success('保存成功')
     await loadEmbyMappings()
     resetEmbyMappingForm()
   } else {
-    ElMessage.error(res.message || '保存失败')
+    toast.error(res.message || '保存失败')
   }
 }
 
 const deleteEmbyMapping = async (id) => {
   try {
-    await ElMessageBox.confirm('确定删除该映射吗？', '确认删除', { type: 'warning' })
+    await confirmDialog('确定删除该映射吗？', '确认删除', { type: 'warning' })
     const res = await embyLibraryMappingsApi.delete(id)
     if (res.success) {
-      ElMessage.success('已删除')
+      toast.success('已删除')
       loadEmbyMappings()
     }
   } catch (e) {}
@@ -794,9 +1019,9 @@ const toggleGlobalSpeedMode = async () => {
   const res = await toggleSpeedLimitsMode(selectedAccount.value.id)
   if (res.success) {
     await loadTransferLimits()
-    ElMessage.success('已切换')
+    toast.success('已切换')
   } else {
-    ElMessage.error(res.message || '切换失败')
+    toast.error(res.message || '切换失败')
   }
 }
 
@@ -807,15 +1032,15 @@ const applyGlobalSpeedLimits = async () => {
   const ul = Math.max(0, Number(globalSpeedForm.value.uploadLimitKib || 0)) * 1024
   const r1 = await setGlobalDownloadLimit(accountId, dl)
   if (!r1.success) {
-    ElMessage.error(r1.message || '设置下载限速失败')
+    toast.error(r1.message || '设置下载限速失败')
     return
   }
   const r2 = await setGlobalUploadLimit(accountId, ul)
   if (!r2.success) {
-    ElMessage.error(r2.message || '设置上传限速失败')
+    toast.error(r2.message || '设置上传限速失败')
     return
   }
-  ElMessage.success('已保存')
+  toast.success('已保存')
   await loadTransferLimits()
 }
 
@@ -838,7 +1063,7 @@ const loadPreferencesData = async () => {
         max_seeding_time: d.max_seeding_time ?? preferencesForm.value.max_seeding_time
       }
     } else {
-      ElMessage.error(res.message || '获取设置失败')
+      toast.error(res.message || '获取设置失败')
     }
   } finally {
     preferencesLoading.value = false
@@ -852,9 +1077,9 @@ const savePreferences = async () => {
     const payload = { ...preferencesForm.value }
     const res = await setPreferences(selectedAccount.value.id, payload)
     if (res.success) {
-      ElMessage.success('保存成功')
+      toast.success('保存成功')
     } else {
-      ElMessage.error(res.message || '保存失败')
+      toast.error(res.message || '保存失败')
     }
   } finally {
     preferencesSaving.value = false
@@ -904,7 +1129,7 @@ const fetchQbLogs = async () => {
         }
       }
     } else {
-      ElMessage.error(res.message || '拉取日志失败')
+      toast.error(res.message || '拉取日志失败')
     }
   } finally {
     qbLogLoading.value = false
@@ -967,11 +1192,11 @@ const saveAccount = async () => {
       ? await updateQBAccount(editingAccount.value.id, accountForm.value)
       : await createQBAccount(accountForm.value)
     if (res.success) {
-      ElMessage.success('保存成功')
+      toast.success('保存成功')
       accountDialogVisible.value = false
       await fetchAccounts()
     } else {
-      ElMessage.error(res.message || '保存失败')
+      toast.error(res.message || '保存失败')
     }
   } finally {
     savingAccount.value = false
@@ -1012,11 +1237,11 @@ const addTorrent = async () => {
   if (!selectedAccount.value) return
   const isUrlMode = addTorrentTab.value === 'url'
   if (isUrlMode && !addTorrentForm.value.url.trim()) {
-    ElMessage.warning('请输入下载链接')
+    toast.warning('请输入下载链接')
     return
   }
   if (!isUrlMode && !addTorrentForm.value.file) {
-    ElMessage.warning('请选择种子文件')
+    toast.warning('请选择种子文件')
     return
   }
   addingTorrent.value = true
@@ -1041,11 +1266,11 @@ const addTorrent = async () => {
       : await apiAddTorrentFromFile(accountId, addTorrentForm.value.file, base)
 
     if (res.success) {
-      ElMessage.success('添加成功')
+      toast.success('添加成功')
       addTorrentDialogVisible.value = false
       refreshTorrents()
     } else {
-      ElMessage.error(res.message || '添加失败')
+      toast.error(res.message || '添加失败')
     }
   } finally {
     addingTorrent.value = false
@@ -1059,19 +1284,19 @@ const toggleTorrent = async (torrent) => {
     ? await resumeTorrent(selectedAccount.value.id, torrent.hash)
     : await pauseTorrent(selectedAccount.value.id, torrent.hash)
   if (res.success && res.data) {
-    ElMessage.success(isPaused ? '已恢复' : '已暂停')
+    toast.success(isPaused ? '已恢复' : '已暂停')
     refreshTorrents()
   }
 }
 
 const confirmDeleteTorrent = (torrent) => {
-  ElMessageBox.confirm('确定要删除这个任务吗？', '确认删除', {
+  confirmDialog('确定要删除这个任务吗？', '确认删除', {
     type: 'warning',
     showCloseButton: false
   }).then(async () => {
     const res = await deleteTorrent(selectedAccount.value.id, torrent.hash, false)
     if (res.success) {
-      ElMessage.success('删除成功')
+      toast.success('删除成功')
       refreshTorrents()
     }
   }).catch(() => {})
@@ -1092,9 +1317,9 @@ const toggleFileDownload = async (file) => {
   const res = await setFilePriority(selectedAccount.value.id, currentTorrent.value.hash, [file.index], newPriority)
   if (res.success && res.data) {
     file.priority = newPriority
-    ElMessage.success(newPriority === 0 ? '已暂停' : '已恢复')
+    toast.success(newPriority === 0 ? '已暂停' : '已恢复')
   } else {
-    ElMessage.error(res.message || '操作失败')
+    toast.error(res.message || '操作失败')
   }
 }
 
@@ -1108,18 +1333,18 @@ const submitRenameTorrent = async () => {
   if (!selectedAccount.value || !renameTarget.value) return
   const name = String(renameForm.value?.name || '').trim()
   if (!name) {
-    ElMessage.warning('请输入新名称')
+    toast.warning('请输入新名称')
     return
   }
   renamingTorrent.value = true
   try {
     const res = await apiRenameTorrent(selectedAccount.value.id, renameTarget.value.hash, name)
     if (res.success && res.data) {
-      ElMessage.success('保存成功')
+      toast.success('保存成功')
       renameDialogVisible.value = false
       refreshTorrents()
     } else {
-      ElMessage.error(res.message || '保存失败')
+      toast.error(res.message || '保存失败')
     }
   } finally {
     renamingTorrent.value = false
@@ -1149,7 +1374,7 @@ const exportExcludedTermsToFile = async () => {
   if (!selectedAccount.value) return
   const res = await exportExcludedTerms(selectedAccount.value.id)
   if (!res.success) {
-    ElMessage.error(res.message || '导出失败')
+    toast.error(res.message || '导出失败')
     return
   }
   const json = JSON.stringify(res.data || [], null, 2)
@@ -1175,19 +1400,19 @@ const handleExcludedImportChange = async (event) => {
     const text = await file.text()
     const items = JSON.parse(text)
     if (!Array.isArray(items)) {
-      ElMessage.error('文件格式无效')
+      toast.error('文件格式无效')
       return
     }
     const res = await importExcludedTerms(selectedAccount.value.id, items)
     if (!res.success) {
-      ElMessage.error(res.message || '导入失败')
+      toast.error(res.message || '导入失败')
       return
     }
-    ElMessage.success('导入成功')
+    toast.success('导入成功')
     const latest = await getExcludedTerms(selectedAccount.value.id)
     if (latest.success) excludedTerms.value = latest.data || []
   } catch (e) {
-    ElMessage.error('导入失败')
+    toast.error('导入失败')
   }
 }
 
@@ -1195,7 +1420,7 @@ const processExcluded = async () => {
   processingExcluded.value = true
   try {
     await apiProcessExcluded(selectedAccount.value.id)
-    ElMessage.success('处理完成')
+    toast.success('处理完成')
     refreshTorrents()
   } finally {
     processingExcluded.value = false
@@ -1365,6 +1590,9 @@ watch(settingsDrawerVisible, (visible) => {
   }
 })
 
+// 顶栏刷新：BT 账号 + 分类（种子列表由 WebSocket 实时推送，无需手动重拉）
+usePageRefresh(() => Promise.all([fetchAccounts(), loadCategories()]))
+
 onMounted(() => {
   fetchAccounts()
   connectWebSocket()
@@ -1375,234 +1603,3 @@ onUnmounted(() => {
   stopQbLogPolling()
 })
 </script>
-
-<style lang="scss" scoped>
-.qbittorrent-page {
-  .page-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: var(--space-8);
-    flex-wrap: wrap;
-    gap: var(--space-4);
-    
-    .header-text {
-      .display-hero {
-        margin: 0 0 var(--space-2) 0;
-      }
-    }
-    
-    .header-actions {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
-  }
-}
-
-.stat-card {
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  
-  &:hover {
-    transform: translateY(-2px);
-  }
-  
-  &.stat-card-active {
-    box-shadow: 0 0 0 2px var(--gray-400), var(--shadow-card);
-  }
-  
-  // Gray icon style for Vercel Design System
-  .stat-icon-gray {
-    background: var(--gray-100);
-    color: var(--gray-600);
-  }
-}
-
-.task-list-card {
-  padding: var(--space-4);
-  
-  .filter-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: var(--space-4);
-    gap: var(--space-3);
-    flex-wrap: wrap;
-    padding: var(--space-3) var(--space-4);
-    background: var(--gray-50);
-    border-radius: var(--radius-md);
-
-    .filter-right {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-    }
-  }
-
-  .torrent-name-cell {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-
-    .file-icon {
-      color: var(--gray-500);
-      flex-shrink: 0;
-    }
-  }
-
-  .speed-active {
-    color: var(--color-success);
-    font-weight: 500;
-  }
-
-  .action-buttons {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    
-    .el-button {
-      transition: all var(--transition-fast);
-      
-      &:hover {
-        transform: scale(1.1);
-      }
-    }
-  }
-}
-
-// Action buttons - light style
-.btn-icon-action {
-  background: var(--pure-white) !important;
-  border: 1px solid var(--gray-100) !important;
-  color: var(--gray-500) !important;
-  transition: all var(--transition-fast) !important;
-  
-  &:hover {
-    background: var(--gray-50) !important;
-    border-color: var(--gray-300) !important;
-    color: var(--gray-900) !important;
-    transform: scale(1.1);
-  }
-  
-  &:active {
-    transform: scale(0.95);
-  }
-}
-
-.btn-icon-success {
-  background: var(--pure-white) !important;
-  border: 1px solid var(--gray-100) !important;
-  color: var(--gray-500) !important;
-  transition: all var(--transition-fast) !important;
-  
-  &:hover {
-    background: var(--color-success-light) !important;
-    border-color: var(--color-success) !important;
-    color: var(--color-success) !important;
-    transform: scale(1.1);
-  }
-  
-  &:active {
-    transform: scale(0.95);
-  }
-}
-
-.btn-icon-warning {
-  background: var(--pure-white) !important;
-  border: 1px solid var(--gray-100) !important;
-  color: var(--gray-500) !important;
-  transition: all var(--transition-fast) !important;
-  
-  &:hover {
-    background: var(--color-warning-light) !important;
-    border-color: var(--color-warning) !important;
-    color: var(--color-warning) !important;
-    transform: scale(1.1);
-  }
-  
-  &:active {
-    transform: scale(0.95);
-  }
-}
-
-.btn-icon-delete {
-  background: var(--pure-white) !important;
-  border: 1px solid var(--gray-100) !important;
-  color: var(--gray-500) !important;
-  transition: all var(--transition-fast) !important;
-  
-  &:hover {
-    background: var(--color-error-light) !important;
-    border-color: var(--color-error) !important;
-    color: var(--color-error) !important;
-    transform: scale(1.1);
-  }
-  
-  &:active {
-    transform: scale(0.95);
-  }
-}
-
-// Fix el-radio-button styles to look like tabs
-:deep(.el-radio-group) {
-  .el-radio-button {
-    &__inner {
-      background: var(--pure-white);
-      border-color: var(--gray-100);
-      color: var(--gray-600);
-      font-weight: 500;
-      padding: 8px 16px;
-      transition: all var(--transition-fast);
-      
-      &:hover {
-        color: var(--link-blue);
-        border-color: var(--link-blue);
-      }
-    }
-    
-    &:first-child &__inner {
-      border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-    }
-    
-    &:last-child &__inner {
-      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-    }
-    
-    &.is-active &__inner {
-      background: var(--gray-900) !important;
-      border-color: var(--gray-900) !important;
-      color: var(--pure-white) !important;
-      box-shadow: none !important;
-    }
-  }
-}
-
-.form-row {
-  display: flex;
-  gap: var(--space-4);
-
-  @media (max-width: 640px) {
-    flex-direction: column;
-  }
-}
-
-.switch-row {
-  display: flex;
-  gap: var(--space-6);
-  flex-wrap: wrap;
-  padding-top: var(--space-2);
-}
-
-@media (max-width: 768px) {
-  .qbittorrent-page {
-    .page-header {
-      .header-actions {
-        width: 100%;
-      }
-    }
-  }
-}
-</style>

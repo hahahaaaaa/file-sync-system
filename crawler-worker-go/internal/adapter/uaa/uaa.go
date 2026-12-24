@@ -1,11 +1,12 @@
 package uaa
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"html"
+	"log"
 	"math/rand"
 	"net/url"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/playwright-community/playwright-go"
 
+	"file-sync-system/crawler-worker-go/internal/illustration"
 	"file-sync-system/crawler-worker-go/internal/model"
 	htmltext "file-sync-system/crawler-worker-go/internal/text"
 	"file-sync-system/crawler-worker-go/internal/timeutil"
@@ -25,9 +27,9 @@ import (
 const (
 	SiteCode                      = "uaa"
 	BaseURL                       = "https://www.uaa.com"
-	MaxCoverSizeBytes             = 5_242_880
 	DefaultChapterReadDelay       = 30 * time.Second
 	DefaultChapterReadDelayJitter = 2 * time.Second
+	maxUAAAllListPages            = 10_000
 )
 
 var updateParenRe = regexp.MustCompile(`[（(]\s*([^()（）]+?)\s*[）)]`)
@@ -38,14 +40,14 @@ type ChapterRef struct {
 	ID    string
 	URL   string
 	Title string
+	// 分卷：UAA 目录里 type=2 的节点是卷，卷内章节的章号从「第1章」重新开始。
+	// 没有分卷信息的来源保持零值。
+	VolumeSourceID string
+	VolumeNo       int
+	VolumeTitle    string
 }
 
-type CoverData struct {
-	Base64    string
-	MimeType  string
-	SizeBytes int
-	Hash      string
-}
+type CoverData = illustration.CoverData
 
 type ExistingChapter struct {
 	SourceID string
@@ -63,123 +65,459 @@ type ArticleSummary struct {
 }
 
 type ParseDetailOptions struct {
-	ArticleSummary func(siteCode, sourceID string) (ArticleSummary, error)
-	SaveChapter    func(article model.Article, chapter model.Chapter) error
-	DownloadCover  func(coverURL string) (CoverData, error)
-	ParseChapter   func(chapterRef ChapterRef, chapterNo int, novelTitle, author string) (model.Chapter, error)
+	ReadyChapters   func(source, title, author string) map[string]bool
+	ArticleSummary  func(siteCode, sourceID string) (ArticleSummary, error)
+	SaveChapter     func(article model.Article, chapter model.Chapter) error
+	DownloadCover   func(coverURL string) (CoverData, error)
+	ParseChapter    func(chapterRef ChapterRef, chapterNo int, novelTitle, author string) (model.Chapter, error)
+	ChapterProgress func(ref model.DetailRef, bookTitle string, total, done, chapterNo int, chapterTitle string)
+	// ChapterSkipped 声明「本章没有入库，且是主动跳过」。与 ChapterProgress 分离的原因：
+	// ChapterProgress 同时用于「已入库」和「已跳过」，界面无法区分，历史上曾把额度耗尽后的
+	// 跳过渲染成「已处理 第N章」，让人误以为还在抓会员章节（2026-12-02 误报）。
+	// reason 取值见 SkipReason*；done 仍是含跳过的累计章数（进度条语义不变）。
+	ChapterSkipped func(ref model.DetailRef, bookTitle string, total, done, chapterNo int, chapterTitle, reason string)
 	ChapterDelay   time.Duration
 	ChapterJitter  time.Duration
 	CancelCheck    func(context.Context) error
+	// ReserveChapter 在读取每章正文前预留 1 次每日额度；nil 表示该账户不限或未启用。
+	ReserveChapter func(context.Context) error
+	// ReleaseChapter 在没拿到有效正文时退回额度（478 不退回）。
+	ReleaseChapter func(context.Context)
+	// BackfillVolumes 把目录里的分卷信息回填到**已有正文**的章节（只改元数据、不重抓正文）。
+	// 增量采集会跳过已有正文的章节，存量书因此永远拿不到卷字段（V43），
+	// worker 在解析完目录后一次性把整批卷信息交给后端。
+	BackfillVolumes func(siteCode, sourceID string, chapters []ChapterVolumeInfo) error
 }
+
+// ChapterVolumeInfo 是一条「章节 sourceId → 卷信息」的映射，用于分卷元数据回填。
+type ChapterVolumeInfo struct {
+	SourceSeq      int    `json:"sourceSeq,omitempty"` // 登录后完整目录中的位置，含无分卷章节
+	SourceID       string `json:"sourceId"`
+	ChapterNo      int    `json:"chapterNo,omitempty"`
+	VolumeSourceID string `json:"volumeSourceId,omitempty"`
+	VolumeNo       int    `json:"volumeNo,omitempty"`
+	VolumeTitle    string `json:"volumeTitle,omitempty"`
+}
+
+// 跳过原因：用于 ChapterSkipped 回调与任务日志，前端按此展示「跳过 N 章（原因）」。
+const (
+	// SkipReasonQuotaAccount 当前会员号今日额度用尽，本章未读。
+	SkipReasonQuotaAccount = "quota_account"
+	// SkipReasonQuotaAll 会员池全部用尽，本章整批跳过（不再逐章试 reserve）。
+	SkipReasonQuotaAll = "quota_all"
+	// SkipReasonNoMemberAccount 任务没有可用会员号，会员章只能跳过。
+	SkipReasonNoMemberAccount = "no_member_account"
+	// SkipReasonExisting 该章早已入库（有正文），无需重抓。
+	SkipReasonExisting = "existing"
+	// SkipReasonCaptcha 该章因 478 待人工验证而跳过。
+	SkipReasonCaptcha = "captcha"
+	// SkipReasonGuestLocked 游客模式下该章需要登录。
+	SkipReasonGuestLocked = "guest_locked"
+	// SkipReasonEmptyContent 拿到了响应但正文为空/占位，不算入库。
+	SkipReasonEmptyContent = "empty_content"
+)
 
 func New() *Adapter {
 	return &Adapter{}
 }
 
-func (a *Adapter) SiteCode() string {
-	return SiteCode
-}
-
-func (a *Adapter) AllowedDomains() []string {
-	return []string{"uaa.com", "www.uaa.com"}
-}
-
-func (a *Adapter) NormalContentSelectors() []string {
-	return []string{
-		".chapter_box .article",
-		".chapter_box",
-		"a[href*='/novel/chapter?id=']",
+func (a *Adapter) Metadata() model.Metadata {
+	return model.Metadata{
+		Code:           SiteCode,
+		AllowedDomains: []string{"uaa.com", "www.uaa.com"},
+		NormalSelectors: []string{
+			".reader-body",
+			".reader-body p",
+			"h1.nd-t1",
+			"h1.reader-chap",
+			"#ndcBody a.ndc-row",
+			".nd-synopsis",
+			".cn-lcard",
+			".chapter_box .article",
+			".chapter_box",
+			"a[href*='/novel/chapter?id=']",
+		},
 	}
 }
 
 func (a *Adapter) BuildListURLs(request map[string]any) ([]string, error) {
 	scope := mapValue(request, "scope")
-	filters := mapValue(scope, "filters")
 	startURL := stringValue(scope, "startUrl")
 	if startURL == "" {
-		startURL = BaseURL + "/novel/list"
+		startURL = BaseURL
 	}
 	if a.isDetailTask(request) || a.IsDetailURL(startURL) {
 		return []string{absoluteURL(BaseURL, startURL)}, nil
 	}
 
+	base, err := a.listBaseURL(request)
+	if err != nil {
+		return nil, err
+	}
+	pageCount := 1
+	if !a.FetchAllListPages(request) {
+		pageCount = max(1, a.RequestedMaxPages(request))
+	}
+	return listPageURLs(base, 1, pageCount), nil
+}
+
+// EnumerateListURLs 读取第一页的分页信息，返回“全部”模式下的所有列表页。
+func (a *Adapter) EnumerateListURLs(ctx context.Context, page playwright.Page, request map[string]any) ([]string, error) {
+	base, err := a.listBaseURL(request)
+	if err != nil {
+		return nil, err
+	}
+	if client, apiErr := newUAAClient(ctx, request); apiErr != nil {
+		// API 模式已启用：登录/接口不可用属于致命错误，回退浏览器只会撞 Cloudflare 验证。
+		return nil, apiErr
+	} else if client != nil {
+		result, err := client.searchNovels(ctx, uaaAPIListQuery(base, 1))
+		if err != nil {
+			return nil, fmt.Errorf("UAA App 列表接口失败: %w", err)
+		}
+		totalPages := result.TotalPage
+		if totalPages < 1 {
+			totalPages = 1
+		}
+		if totalPages > maxUAAAllListPages {
+			totalPages = maxUAAAllListPages
+		}
+		return listPageURLs(base, 1, totalPages), nil
+	}
+	session, err := newHTTPSession(ctx, page, request)
+	if err != nil {
+		return nil, err
+	}
+	defer session.close()
+	body, err := session.get(ctx, listPageURL(base, 1), jsonAccept, maxJSONResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	totalPages, err := a.ParseListTotalPage(body)
+	if err != nil {
+		return nil, err
+	}
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	if totalPages > maxUAAAllListPages {
+		totalPages = maxUAAAllListPages
+	}
+	return listPageURLs(base, 1, totalPages), nil
+}
+
+func (a *Adapter) listBaseURL(request map[string]any) (*url.URL, error) {
+	scope := mapValue(request, "scope")
+	filters := mapValue(scope, "filters")
+	startURL := stringValue(scope, "startUrl")
+	if startURL == "" {
+		startURL = BaseURL
+	}
 	parsed, err := url.Parse(absoluteURL(BaseURL, startURL))
 	if err != nil {
 		return nil, err
 	}
 	query := parseOrderedQuery(parsed.RawQuery)
-	for _, key := range []string{"keyword", "searchType", "author", "category", "finished", "space", "source", "tag", "sort"} {
-		value := stringValue(filters, key)
-		if value != "" {
-			query.Set(key, value)
+	if parsed.Path != "/novel/load" {
+		for _, key := range []string{"keyword", "searchType", "author", "category", "finished", "space", "source", "tag", "sort"} {
+			value := stringValue(filters, key)
+			if value != "" {
+				query.Set(key, value)
+			}
 		}
+		if orderType := query.Get("orderType"); orderType == "" {
+			if sortValue := query.Get("sort"); sortValue != "" {
+				query.Set("orderType", sortValue)
+				query.Del("sort")
+			}
+		}
+		parsed.Path = "/novel/load"
 	}
+	if query.Get("size") == "" {
+		query.Set("size", "20")
+	}
+	if query.Get("orderType") == "" {
+		query.Set("orderType", "1")
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed, nil
+}
 
-	pageCount := 1
-	if !a.FetchAllListPages(request) {
-		pageCount = max(1, a.RequestedMaxPages(request))
+func listPageURLs(base *url.URL, first, last int) []string {
+	urls := make([]string, 0, max(0, last-first+1))
+	for pageNo := first; pageNo <= last; pageNo++ {
+		urls = append(urls, listPageURL(base, pageNo))
 	}
-	urls := make([]string, 0, pageCount)
-	for pageNo := 1; pageNo <= pageCount; pageNo++ {
-		query.Set("page", strconv.Itoa(pageNo))
-		parsed.Path = "/novel/list"
-		parsed.RawQuery = query.Encode()
-		urls = append(urls, parsed.String())
+	return urls
+}
+
+func listPageURL(base *url.URL, pageNo int) string {
+	cloned := *base
+	query := parseOrderedQuery(base.RawQuery)
+	query.Set("page", strconv.Itoa(pageNo))
+	cloned.RawQuery = query.Encode()
+	return cloned.String()
+}
+
+func (a *Adapter) ParseListTotalPage(body []byte) (int, error) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	var payload struct {
+		Result string `json:"result"`
+		Msg    string `json:"msg"`
+		Model  struct {
+			TotalPage int `json:"totalPage"`
+		} `json:"model"`
 	}
-	return urls, nil
+	if err := decoder.Decode(&payload); err != nil {
+		return 0, err
+	}
+	if payload.Result != "" && !strings.EqualFold(payload.Result, "success") {
+		return 0, fmt.Errorf("UAA 列表接口返回失败: %s", payload.Msg)
+	}
+	return payload.Model.TotalPage, nil
 }
 
 func (a *Adapter) DiscoverDetails(ctx context.Context, page playwright.Page, currentURL string, request map[string]any) ([]model.DetailRef, error) {
-	if _, err := page.Goto(currentURL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded}); err != nil {
-		return nil, err
-	}
-	readyPage, err := a.EnsurePageReady(ctx, page, currentURL, request)
-	if err != nil {
-		return nil, err
-	}
-	page = readyPage
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	default:
 	}
-	html, err := page.Content()
+	target := absoluteURL(BaseURL, currentURL)
+	if client, apiErr := newUAAClient(ctx, request); apiErr != nil {
+		return nil, apiErr
+	} else if client != nil {
+		// API 模式不启动浏览器：列表 URL 走列表接口，详情/章节 URL 直接返回单条 ref，
+		// 否则会落到下面的 HTML session 分支并报「读取 UAA cookie 需要浏览器页面」
+		// （追更整本重抓 task 35 就是这样失败的）。
+		if a.IsListLoadURL(target) {
+			return a.discoverListFromAPI(ctx, client, target)
+		}
+		if a.IsDetailURL(target) || a.IsChapterURL(target) {
+			novelID, chapterID := uaaAPITarget(target, "")
+			sourceID := firstNonEmpty(chapterID, novelID)
+			if sourceID == "" {
+				sourceID = a.ExtractID(target)
+			}
+			if sourceID == "" {
+				sourceID = target
+			}
+			return []model.DetailRef{{SiteCode: SiteCode, SourceID: sourceID, SourceURL: target}}, nil
+		}
+	}
+	session, err := newHTTPSession(ctx, page, request)
 	if err != nil {
 		return nil, err
 	}
-	if a.IsDetailURL(currentURL) {
-		if a.isRecrawlChapterTask(request) && a.IsChapterURL(currentURL) {
-			sourceID := a.ExtractID(currentURL)
-			if sourceID == "" {
-				sourceID = currentURL
-			}
-			return []model.DetailRef{{SiteCode: SiteCode, SourceID: sourceID, SourceURL: absoluteURL(BaseURL, currentURL)}}, nil
+	defer session.close()
+	if a.IsListLoadURL(target) {
+		body, err := session.get(ctx, target, jsonAccept, maxJSONResponseBytes)
+		if err != nil {
+			return nil, err
 		}
-		ref, ok, err := a.DetailRefFromHTML(html, currentURL)
+		return a.ParseListJSON(body, timeutil.NowShanghai())
+	}
+	body, err := session.get(ctx, target, htmlAccept, maxHTMLResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	html := string(body)
+	if a.IsDetailURL(target) {
+		if a.isRecrawlChapterTask(request) && a.IsChapterURL(target) {
+			sourceID := a.ExtractID(target)
+			if sourceID == "" {
+				sourceID = target
+			}
+			return []model.DetailRef{{SiteCode: SiteCode, SourceID: sourceID, SourceURL: target}}, nil
+		}
+		ref, ok, err := a.DetailRefFromHTML(html, target)
 		if err != nil || !ok {
 			return nil, err
 		}
 		return []model.DetailRef{ref}, nil
 	}
-	return a.ExtractDetailRefs(html, currentURL, timeutil.NowShanghai())
+	return a.ExtractDetailRefs(html, target, timeutil.NowShanghai())
 }
 
-func (a *Adapter) ParseDetail(ctx context.Context, page playwright.Page, ref model.DetailRef, request map[string]any) ([]model.Article, error) {
-	if _, err := page.Goto(ref.SourceURL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded}); err != nil {
-		return nil, err
-	}
-	readyPage, err := a.EnsurePageReady(ctx, page, ref.SourceURL, request)
+func (a *Adapter) discoverListFromAPI(ctx context.Context, client *uaaAPIClient, target string) ([]model.DetailRef, error) {
+	parsed, err := url.Parse(target)
 	if err != nil {
 		return nil, err
 	}
-	page = readyPage
-	html, err := page.Content()
+	result, err := client.searchNovels(ctx, uaaAPIListQuery(parsed, 0))
+	if err != nil {
+		return nil, fmt.Errorf("UAA App 列表接口失败: %w", err)
+	}
+	return a.parseListItems(result.Data, timeutil.NowShanghai()), nil
+}
+
+// uaaAPIListQuery 把网页列表参数转换成 App 搜索接口参数。App 端 orderType=2
+// 才是按更新时间倒序；网页的 orderType 枚举与 App 不一致，不能直接透传。
+func uaaAPIListQuery(base *url.URL, pageNo int) url.Values {
+	source := base.Query()
+	query := url.Values{}
+	query.Set("keyword", strings.TrimSpace(source.Get("keyword")))
+	if pageNo <= 0 {
+		pageNo = 1
+		if value, err := strconv.Atoi(strings.TrimSpace(source.Get("page"))); err == nil && value > 0 {
+			pageNo = value
+		}
+	}
+	query.Set("page", strconv.Itoa(pageNo))
+	size := strings.TrimSpace(source.Get("size"))
+	if size == "" {
+		size = "20"
+	}
+	query.Set("size", size)
+	query.Set("orderType", strconv.Itoa(uaaAPIListOrderLatestUpdate))
+	category := strings.TrimSpace(source.Get("category"))
+	if category == "" {
+		category = strings.TrimSpace(source.Get("tag"))
+	}
+	// 网页列表的 category 可能是数字 ID，App 搜索只认分类名；数字 ID 会导致空结果。
+	if category != "" {
+		if _, err := strconv.Atoi(category); err != nil {
+			query.Set("category", category)
+		} else {
+			log.Printf("uaa api list ignores numeric category filter %q", category)
+		}
+	}
+	return query
+}
+
+// ParseListJSON 解析 /novel/load 列表接口返回的 model.data。
+func (a *Adapter) ParseListJSON(body []byte, fetchedAt time.Time) ([]model.DetailRef, error) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var payload struct {
+		Result string `json:"result"`
+		Msg    string `json:"msg"`
+		Model  struct {
+			Data []map[string]any `json:"data"`
+		} `json:"model"`
+	}
+	if err := decoder.Decode(&payload); err != nil {
+		return nil, err
+	}
+	if payload.Result != "" && !strings.EqualFold(payload.Result, "success") {
+		return nil, fmt.Errorf("UAA 列表接口返回失败: %s", payload.Msg)
+	}
+	return a.parseListItems(payload.Model.Data, fetchedAt), nil
+}
+
+func (a *Adapter) parseListItems(items []map[string]any, fetchedAt time.Time) []model.DetailRef {
+	refs := make([]model.DetailRef, 0, len(items))
+	seen := map[string]int{}
+	for _, item := range items {
+		sourceID := itemString(item, "id")
+		if sourceID == "" {
+			continue
+		}
+		updatedText := firstNonEmpty(itemString(item, "updateTimeFormat"), itemString(item, "onlineTimeFormat"))
+		updatedAt := timeutil.ParseUAARelativeDatetime(updatedText, fetchedAt)
+		ref := model.DetailRef{
+			SiteCode:                 SiteCode,
+			SourceID:                 sourceID,
+			SourceURL:                a.CanonicalURL(sourceID),
+			Title:                    htmltext.CleanText(itemString(item, "title")),
+			Author:                   htmltext.CleanText(itemString(item, "authors")),
+			Category:                 firstCategory(itemString(item, "categories")),
+			Status:                   itemStatus(itemString(item, "finished")),
+			Tags:                     splitList(itemString(item, "tags")),
+			Intro:                    htmltext.CleanText(itemString(item, "brief")),
+			SourceUpdatedAt:          updatedAt,
+			SourceUpdatedText:        updatedText,
+			SourceLatestChapterTitle: htmltext.CleanText(itemString(item, "latestUpdate")),
+		}
+		if updatedAt != "" {
+			ref.SourceUpdatedKind = "relative_latest_chapter"
+		}
+		if index, ok := seen[sourceID]; ok {
+			refs[index] = ref
+			continue
+		}
+		seen[sourceID] = len(refs)
+		refs = append(refs, ref)
+	}
+	return refs
+}
+
+func itemString(item map[string]any, key string) string {
+	switch value := item[key].(type) {
+	case string:
+		return strings.TrimSpace(value)
+	case json.Number:
+		return value.String()
+	case float64:
+		return strconv.FormatFloat(value, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(value)
+	case nil:
+		return ""
+	default:
+		return strings.TrimSpace(fmt.Sprint(value))
+	}
+}
+
+func firstCategory(value string) string {
+	values := splitList(value)
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+
+func splitList(value string) []string {
+	values := make([]string, 0)
+	for _, part := range strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == '，' || r == '|'
+	}) {
+		if text := htmltext.CleanText(part); text != "" {
+			values = append(values, text)
+		}
+	}
+	return values
+}
+
+func itemStatus(finished string) string {
+	switch strings.TrimSpace(finished) {
+	case "1":
+		return "已完结"
+	case "0":
+		return "连载中"
+	default:
+		return ""
+	}
+}
+
+func (a *Adapter) ParseDetail(ctx context.Context, page playwright.Page, ref model.DetailRef, request map[string]any) ([]model.Article, error) {
+	if client, err := newUAAClient(ctx, request); err != nil {
+		// API 模式已启用：登录失败（如账号被禁用）直接停任务，不回到浏览器解析。
+		return nil, err
+	} else if client != nil {
+		// API 模式同样要全量落库封面与正文图片：这里补上 HTML 分支才注入的下载回调。
+		options := parseOptionsFromRequest(request)
+		options.DownloadCover = func(coverURL string) (CoverData, error) {
+			return DownloadImage(ctx, client.httpClient, coverURL, nil)
+		}
+		articles, apiErr := a.ParseDetailAPI(ctx, ref, client, request, options)
+		if apiErr != nil {
+			return nil, apiErr
+		}
+		return articles, nil
+	}
+	session, err := newHTTPSession(ctx, page, request)
+	if err != nil {
+		return nil, err
+	}
+	defer session.close()
+	body, err := session.get(ctx, ref.SourceURL, htmlAccept, maxHTMLResponseBytes)
 	if err != nil {
 		return nil, err
 	}
 	options := parseOptionsFromRequest(request)
 	options.DownloadCover = func(coverURL string) (CoverData, error) {
-		return DownloadCoverFromPage(page, coverURL)
+		return session.downloadCover(ctx, coverURL)
 	}
 	options.ParseChapter = func(chapterRef ChapterRef, chapterNo int, novelTitle, author string) (model.Chapter, error) {
 		select {
@@ -190,27 +528,35 @@ func (a *Adapter) ParseDetail(ctx context.Context, page playwright.Page, ref mod
 		if err := checkCancelled(ctx, request); err != nil {
 			return model.Chapter{}, err
 		}
-		if err := waitBeforeChapterRead(ctx, request); err != nil {
-			return model.Chapter{}, err
-		}
-		if err := checkCancelled(ctx, request); err != nil {
-			return model.Chapter{}, err
-		}
-		if _, err := page.Goto(chapterRef.URL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded}); err != nil {
-			return model.Chapter{}, err
-		}
-		readyPage, err := a.EnsurePageReady(ctx, page, chapterRef.URL, request)
+		var chapterBody []byte
+		err := readWithAccount(ctx, request, func(readCtx context.Context) error {
+			if err := checkCancelled(readCtx, request); err != nil {
+				return err
+			}
+			var readErr error
+			chapterBody, readErr = session.get(readCtx, chapterRef.URL, htmlAccept, maxHTMLResponseBytes)
+			return readErr
+		})
 		if err != nil {
 			return model.Chapter{}, err
 		}
-		page = readyPage
-		chapterHTML, err := page.Content()
+		chapter, err := a.ParseChapterHTML(chapterRef, string(chapterBody), chapterNo, novelTitle, author)
 		if err != nil {
 			return model.Chapter{}, err
 		}
-		return a.ParseChapterHTML(chapterRef, chapterHTML, chapterNo, novelTitle, author)
+		if strings.TrimSpace(chapter.ContentText) == "" {
+			return model.Chapter{}, fmt.Errorf("UAA 章节正文为空，可能登录失效或受 VIP/付费限制: %s", chapterRef.URL)
+		}
+		if len(chapter.Images) > 0 {
+			urls := make([]string, len(chapter.Images))
+			for i, image := range chapter.Images {
+				urls[i] = image.SourceURL
+			}
+			_, _, chapter.Images = inlineChapterImages(urls, options.DownloadCover)
+		}
+		return chapter, nil
 	}
-	return a.ParseDetailHTML(ref, html, options)
+	return a.ParseDetailHTML(ref, string(body), options)
 }
 
 func checkCancelled(ctx context.Context, request map[string]any) error {
@@ -241,18 +587,14 @@ func waitBeforeChapterRead(ctx context.Context, request map[string]any) error {
 	}
 }
 
-func (a *Adapter) EnsurePageReady(ctx context.Context, page playwright.Page, url string, request map[string]any) (playwright.Page, error) {
-	ensure, ok := request["_ensure_page_ready"].(func(context.Context, playwright.Page, string, []string) (playwright.Page, error))
-	if !ok {
-		return page, nil
-	}
-	return ensure(ctx, page, url, a.NormalContentSelectors())
-}
-
 func (a *Adapter) ExtractDetailRefs(rawHTML, currentURL string, fetchedAt time.Time) ([]model.DetailRef, error) {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(rawHTML))
 	if err != nil {
 		return nil, err
+	}
+	// 新版列表页（cine 主题）使用 a.cn-lcard 卡片，卡片本身就是详情链接。
+	if refs := a.ExtractCnlcardRefs(doc, fetchedAt); len(refs) > 0 {
+		return refs, nil
 	}
 	items := doc.Find("li.novel_li_2")
 	if items.Length() == 0 {
@@ -321,6 +663,88 @@ func (a *Adapter) ExtractDetailRefs(rawHTML, currentURL string, fetchedAt time.T
 	return refs, nil
 }
 
+// ExtractCnlcardRefs 解析新版 cine 列表卡片（a.cn-lcard）。
+func (a *Adapter) ExtractCnlcardRefs(doc *goquery.Document, fetchedAt time.Time) []model.DetailRef {
+	cards := doc.Find("a.cn-lcard")
+	if cards.Length() == 0 {
+		cards = doc.Find(".cn-lcard")
+	}
+	refs := make([]model.DetailRef, 0, cards.Length())
+	seen := map[string]int{}
+	cards.Each(func(_ int, card *goquery.Selection) {
+		link := card
+		if !card.Is("a") {
+			link = card.Find("a[href*='/novel/intro?id=']").First()
+		}
+		href := attrValue(link, "href")
+		if href == "" {
+			return
+		}
+		sourceID := a.ExtractID(absoluteURL(BaseURL, href))
+		if sourceID == "" {
+			return
+		}
+		title := firstNonEmpty(
+			htmltext.FirstText(card, []string{".cn-lcard__t"}),
+			attrValue(card, "data-title"),
+			attrValue(link, "title"),
+		)
+		author := htmltext.CleanText(htmltext.FirstText(card, []string{".cn-lcard__byname"}))
+		author = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(author), "著"))
+		updatedText := relativeUpdateText(htmltext.FirstText(card, []string{".cn-lcard__ft"}))
+		updatedAt := timeutil.ParseUAARelativeDatetime(updatedText, fetchedAt)
+		ref := model.DetailRef{
+			SiteCode:                 SiteCode,
+			SourceID:                 sourceID,
+			SourceURL:                a.CanonicalURL(sourceID),
+			Title:                    title,
+			Author:                   htmltext.CleanText(author),
+			Category:                 htmltext.FirstText(card, []string{".cn-lcard__catlink"}),
+			Status:                   htmltext.FirstText(card, []string{".cn-st", ".cn-poster__tag"}),
+			Tags:                     cardTags(card),
+			Intro:                    htmltext.FirstText(card, []string{".cn-lcard__d"}),
+			SourceUpdatedAt:          updatedAt,
+			SourceUpdatedText:        updatedText,
+			SourceLatestChapterTitle: htmltext.FirstText(card, []string{".cn-lcard__ch"}),
+		}
+		if updatedAt != "" {
+			ref.SourceUpdatedKind = "relative_latest_chapter"
+		}
+		if index, ok := seen[sourceID]; ok {
+			refs[index] = ref
+			return
+		}
+		seen[sourceID] = len(refs)
+		refs = append(refs, ref)
+	})
+	return refs
+}
+
+func cardTags(card *goquery.Selection) []string {
+	tags := make([]string, 0)
+	card.Find(".cn-lcard__tags span").Each(func(_ int, tag *goquery.Selection) {
+		if value := htmltext.CleanText(tag.Text()); value != "" {
+			tags = append(tags, value)
+		}
+	})
+	if len(tags) == 0 {
+		for _, value := range strings.Split(attrValue(card, "data-tags"), "|") {
+			if value = htmltext.CleanText(value); value != "" {
+				tags = append(tags, value)
+			}
+		}
+	}
+	return tags
+}
+
+func relativeUpdateText(value string) string {
+	value = htmltext.CleanText(value)
+	value = strings.Trim(value, "（）() ")
+	value = strings.TrimPrefix(value, "（")
+	value = strings.TrimSuffix(value, "）")
+	return strings.TrimSpace(value)
+}
+
 func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options ParseDetailOptions) ([]model.Article, error) {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(rawHTML))
 	if err != nil {
@@ -328,20 +752,30 @@ func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options P
 	}
 	root := doc.Selection
 	novelTitle := firstNonEmpty(
-		htmltext.FirstText(root, []string{".brief_box .title", ".brief_box_2 .title", ".novel_title", "h1"}),
+		htmltext.FirstText(root, []string{"h1.nd-t1", ".nd-t1", ".brief_box .title", ".brief_box_2 .title", ".novel_title", "h1"}),
 		ref.Title,
 	)
 	if err := a.RejectVerificationHTML(root, novelTitle, rawHTML, ref.SourceURL); err != nil {
 		return nil, err
 	}
-	author := firstNonEmpty(htmltext.FirstText(root, []string{"a[href*='author=']", ".author"}), ref.Author)
-	category := firstNonEmpty(htmltext.FirstText(root, []string{"a[href*='category=']", ".category"}), ref.Category)
-	intro := firstNonEmpty(htmltext.FirstText(root, []string{".brief_box", ".txt.ellipsis", ".intro", ".description"}), ref.Intro)
-	tags := selectedTexts(root, "a[href*='tag=']")
+	author := firstNonEmpty(htmltext.FirstText(root, []string{".nd-author__lk", "a[href*='author=']", ".author"}), ref.Author)
+	category := firstNonEmpty(htmltext.FirstText(root, []string{".nd-meta__lk[href*='category=']", ".nd-pill--cat", "a[href*='category=']", ".category"}), ref.Category)
+	intro := firstNonEmpty(htmltext.FirstText(root, []string{".nd-synopsis", ".brief_box", ".txt.ellipsis", ".intro", ".description"}), ref.Intro)
+	tags := selectedTagTexts(root, ".nd-tagline a[href*='tag=']")
+	if len(tags) == 0 {
+		tags = selectedTagTexts(root, ".nd-pill[href*='tag=']")
+	}
+	if len(tags) == 0 {
+		tags = selectedTagTexts(root, "a[href*='tag=']")
+	}
 	if len(tags) == 0 {
 		tags = ref.Tags
 	}
-	coverURL := htmltext.Attr(root, []string{".cover_box img", ".cover img", ".novel_cover img", ".brief_box img"}, "src")
+	status := firstNonEmpty(htmltext.FirstText(root, []string{".nd-tag--done", ".nd-tag", ".cn-st"}), ref.Status)
+	if status != "" {
+		ref.Status = status
+	}
+	coverURL := htmltext.Attr(root, []string{".nd-cover img", ".cover_box img", ".cover img", ".novel_cover img", ".brief_box img"}, "src")
 	if coverURL != "" {
 		coverURL = absoluteURL(BaseURL, coverURL)
 	}
@@ -360,8 +794,15 @@ func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options P
 		summary, _ = options.ArticleSummary(SiteCode, ref.SourceID)
 	}
 	existingIDs := existingChapterSourceIDs(summary)
+	if saveIncrementally && options.ReadyChapters != nil {
+		existingIDs = options.ReadyChapters(ref.SourceID, novelTitle, author)
+	}
 	existingWordCount := summary.WordCount
 	existingContentHash := summary.ContentHash
+
+	if options.ChapterProgress != nil && len(chapterRefs) > 0 {
+		options.ChapterProgress(ref, novelTitle, len(chapterRefs), 0, 0, "")
+	}
 
 	chapters := make([]model.Chapter, 0)
 	chapterHashes := make([]string, 0)
@@ -369,6 +810,9 @@ func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options P
 	for i, chapterRef := range chapterRefs {
 		chapterSourceID := firstNonEmpty(chapterRef.ID, strconv.Itoa(i+1))
 		if saveIncrementally && existingIDs[chapterSourceID] {
+			if options.ChapterProgress != nil {
+				options.ChapterProgress(ref, novelTitle, len(chapterRefs), i+1, i+1, chapterRef.Title)
+			}
 			continue
 		}
 		if options.ParseChapter == nil {
@@ -379,10 +823,20 @@ func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options P
 			return nil, err
 		}
 		if chapter.ContentText == "" {
+			if options.ChapterProgress != nil {
+				options.ChapterProgress(ref, novelTitle, len(chapterRefs), i+1, i+1, chapterRef.Title)
+			}
 			continue
 		}
 		if chapter.SourceID == "" {
 			chapter.SourceID = chapterSourceID
+		}
+		// HTML 目录暂不解析卷标题行（页面结构随版本变化，没有稳定样本）：
+		// 有卷信息时由 chapterRef 带下来，否则保持空，后端按「未知卷」展示。
+		if chapter.VolumeSourceID == "" {
+			chapter.VolumeSourceID = chapterRef.VolumeSourceID
+			chapter.VolumeNo = chapterRef.VolumeNo
+			chapter.VolumeTitle = chapterRef.VolumeTitle
 		}
 		if chapter.SourceURL == "" {
 			chapter.SourceURL = chapterRef.URL
@@ -404,6 +858,9 @@ func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options P
 			if err := options.SaveChapter(parent, chapter); err != nil {
 				return nil, err
 			}
+		}
+		if options.ChapterProgress != nil {
+			options.ChapterProgress(ref, novelTitle, len(chapterRefs), i+1, i+1, chapter.Title)
 		}
 	}
 
@@ -429,6 +886,8 @@ func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options P
 	contentNode := firstSelection(root, []string{".chapter_box .article", ".chapter_content", ".novel_content", "#content", "article"})
 	rawContent := outerHTML(contentNode)
 	contentText, contentHTML, contentMarkdown := htmltext.CleanHTML(rawContent)
+	contentHTML = inlineHTMLImages(contentHTML, options.DownloadCover)
+	contentMarkdown = inlineHTMLImages(contentMarkdown, options.DownloadCover)
 	article := model.Article{
 		SiteCode:        SiteCode,
 		SourceID:        ref.SourceID,
@@ -457,6 +916,9 @@ func (a *Adapter) ParseDetailHTML(ref model.DetailRef, rawHTML string, options P
 			"novelTitle":    novelTitle,
 		}),
 	}
+	if options.ChapterProgress != nil {
+		options.ChapterProgress(ref, novelTitle, 1, 1, 1, novelTitle)
+	}
 	return []model.Article{article}, nil
 }
 
@@ -467,25 +929,108 @@ func (a *Adapter) ParseChapterHTML(chapterRef ChapterRef, rawHTML string, chapte
 	}
 	root := doc.Selection
 	chapterTitle := firstNonEmpty(
-		htmltext.FirstText(root, []string{".chapter_box h1", ".chapter_box .title", ".chapter_title", "h1"}),
+		htmltext.FirstText(root, []string{".chapter_box h1", "h1.reader-chap", ".reader-chap", ".chapter_box .title", ".chapter_title", "h1"}),
 		chapterRef.Title,
 		fmt.Sprintf("第 %d 章", chapterNo),
 	)
 	if err := a.RejectVerificationHTML(root, chapterTitle, rawHTML, chapterRef.URL); err != nil {
 		return model.Chapter{}, err
 	}
-	contentNode := firstSelection(root, []string{".chapter_box .article", ".chapter_content", ".novel_content", "#content", "article"})
-	contentText, contentHTML, _ := htmltext.CleanHTML(outerHTML(contentNode))
+	var images []model.ChapterImage
+	body := firstSelection(root, []string{".reader-body", ".chapter_box .article", ".chapter_content", ".novel_content", "#content", "article"})
+	body.Find("img").Each(func(_ int, img *goquery.Selection) {
+		src := firstNonEmpty(img.AttrOr("data-src", ""), img.AttrOr("src", ""))
+		if !isLikelyImageURL(src) {
+			return
+		}
+		images = append(images, model.ChapterImage{Order: len(images) + 1, SourceURL: src})
+		if img.ParentsFiltered("p").Length() > 0 {
+			img.ReplaceWithHtml("\n[插图]\n")
+		} else {
+			img.ReplaceWithHtml("<p>[插图]</p>")
+		}
+	})
+	contentText, contentHTML, contentMarkdown := extractReaderBody(root)
+	if contentText == "" {
+		// 兼容旧版桌面详情页：.chapter_box .article 等容器。
+		contentNode := firstSelection(root, []string{".chapter_box .article", ".chapter_content", ".novel_content", "#content", "article"})
+		contentText, contentHTML, contentMarkdown = htmltext.CleanHTML(outerHTML(contentNode))
+	}
 	chapterID := firstNonEmpty(a.ExtractID(chapterRef.URL), chapterRef.ID, strconv.Itoa(chapterNo))
 	return model.Chapter{
-		SourceID:    chapterID,
-		ChapterNo:   chapterNo,
-		Title:       chapterTitle,
-		ContentText: contentText,
-		ContentHTML: contentHTML,
-		ContentHash: htmltext.ContentHash(firstNonEmpty(chapterTitle, articleTitle), author, contentText),
-		SourceURL:   chapterRef.URL,
+		SourceID:        chapterID,
+		Images:          images,
+		ChapterNo:       chapterNo,
+		Title:           chapterTitle,
+		ContentText:     contentText,
+		ContentHTML:     contentHTML,
+		ContentMarkdown: firstNonEmpty(contentMarkdown, contentText),
+		ContentHash:     htmltext.ContentHash(firstNonEmpty(chapterTitle, articleTitle), author, contentText),
+		SourceURL:       chapterRef.URL,
 	}, nil
+}
+
+// extractReaderBody 按 uaa-crawler main.go 的正文解析方式读取 .reader-body：
+// 优先逐段取 <p>，过滤登录/VIP/广告提示行；没有 <p> 时退化为按行切分正文文本。
+func extractReaderBody(root *goquery.Selection) (contentText, contentHTML, contentMarkdown string) {
+	body := root.Find(".reader-body").First()
+	if body.Length() == 0 {
+		return "", "", ""
+	}
+	lines := make([]string, 0)
+	paragraphs := make([]string, 0)
+	body.Find("p").Each(func(_ int, paragraph *goquery.Selection) {
+		text := htmltext.CleanText(paragraph.Text())
+		if text == "" || badContentLine(text) {
+			return
+		}
+		lines = append(lines, text)
+		if fragment, err := goquery.OuterHtml(paragraph); err == nil {
+			paragraphs = append(paragraphs, fragment)
+		}
+	})
+	if len(lines) == 0 {
+		for _, line := range strings.Split(body.Text(), "\n") {
+			text := htmltext.CleanText(line)
+			if text == "" || badContentLine(text) {
+				continue
+			}
+			lines = append(lines, text)
+			paragraphs = append(paragraphs, "<p>"+html.EscapeString(text)+"</p>")
+		}
+	}
+	contentText = strings.Join(lines, "\n")
+	if len(paragraphs) > 0 {
+		contentHTML = strings.Join(paragraphs, "\n")
+	}
+	if contentHTML == "" && contentText != "" {
+		contentHTML = "<p>" + html.EscapeString(contentText) + "</p>"
+	}
+	return contentText, contentHTML, contentText
+}
+
+func badContentLine(value string) bool {
+	markers := []string{
+		"以下正文内容已隐藏",
+		"立即登录",
+		"开通VIP",
+		"解锁全站",
+		"最新热门",
+		"永久域名",
+		"UAA热门",
+		"最佳浏览",
+		"VPN",
+		"电报",
+		"t.me",
+		"18禁",
+		"付费章节",
+	}
+	for _, marker := range markers {
+		if strings.Contains(value, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Adapter) DetailRefFromHTML(rawHTML, currentURL string) (model.DetailRef, bool, error) {
@@ -503,15 +1048,22 @@ func (a *Adapter) DetailRefFromHTML(rawHTML, currentURL string) (model.DetailRef
 		return model.DetailRef{}, false, nil
 	}
 	root := doc.Selection
-	tags := selectedTexts(root, "a[href*='tag=']")
+	tags := selectedTagTexts(root, ".nd-tagline a[href*='tag=']")
+	if len(tags) == 0 {
+		tags = selectedTagTexts(root, ".nd-pill[href*='tag=']")
+	}
+	if len(tags) == 0 {
+		tags = selectedTagTexts(root, "a[href*='tag=']")
+	}
 	ref := model.DetailRef{
 		SiteCode:  SiteCode,
 		SourceID:  sourceID,
 		SourceURL: a.CanonicalURL(sourceID),
-		Title:     htmltext.FirstText(root, []string{".brief_box .title", ".brief_box_2 .title", ".novel_title", "h1"}),
-		Author:    htmltext.FirstText(root, []string{"a[href*='author=']", ".author"}),
-		Category:  htmltext.FirstText(root, []string{"a[href*='category=']", ".category"}),
-		Intro:     htmltext.FirstText(root, []string{".brief_box", ".txt.ellipsis", ".intro", ".description"}),
+		Title:     htmltext.FirstText(root, []string{"h1.nd-t1", ".nd-t1", ".brief_box .title", ".brief_box_2 .title", ".novel_title", "h1"}),
+		Author:    htmltext.FirstText(root, []string{".nd-author__lk", "a[href*='author=']", ".author"}),
+		Category:  htmltext.FirstText(root, []string{".nd-meta__lk[href*='category=']", ".nd-pill--cat", "a[href*='category=']", ".category"}),
+		Intro:     htmltext.FirstText(root, []string{".nd-synopsis", ".brief_box", ".txt.ellipsis", ".intro", ".description"}),
+		Status:    htmltext.FirstText(root, []string{".nd-tag--done", ".nd-tag", ".cn-st"}),
 		Tags:      tags,
 	}
 	if ref.Title == "" {
@@ -527,7 +1079,7 @@ func (a *Adapter) ExtractChapterRefs(rawHTML, pageURL string) ([]ChapterRef, err
 	}
 	refs := make([]ChapterRef, 0)
 	seen := map[string]int{}
-	doc.Find("a[href*='/novel/chapter?id=']").Each(func(_ int, link *goquery.Selection) {
+	add := func(link *goquery.Selection) {
 		href := attrValue(link, "href")
 		if href == "" {
 			return
@@ -537,7 +1089,12 @@ func (a *Adapter) ExtractChapterRefs(rawHTML, pageURL string) ([]ChapterRef, err
 		if chapterID == "" {
 			return
 		}
-		title := htmltext.CleanText(link.Text())
+		// 新版目录 a.ndc-row 的文本包含字数/肉量等元信息，优先使用 title 属性；
+		// 没有 title 时只取第一行，避免把 "9448字·33%肉·游客" 写进章节标题。
+		title := htmltext.CleanText(attrValue(link, "title"))
+		if title == "" {
+			title = firstLineText(link.Text())
+		}
 		if index, ok := seen[chapterID]; ok {
 			if a.PreferChapterTitle(refs[index].Title, title) {
 				refs[index].Title = title
@@ -546,8 +1103,23 @@ func (a *Adapter) ExtractChapterRefs(rawHTML, pageURL string) ([]ChapterRef, err
 		}
 		seen[chapterID] = len(refs)
 		refs = append(refs, ChapterRef{ID: chapterID, URL: chapterURL, Title: title})
+	}
+	// 目录优先，保证章节顺序与页面目录一致。
+	doc.Find("#ndcBody a.ndc-row").Each(func(_ int, link *goquery.Selection) {
+		add(link)
+	})
+	doc.Find("a[href*='/novel/chapter?id=']").Each(func(_ int, link *goquery.Selection) {
+		add(link)
 	})
 	return refs, nil
+}
+
+func firstLineText(value string) string {
+	value = htmltext.CleanText(value)
+	if index := strings.IndexByte(value, '\n'); index >= 0 {
+		value = value[:index]
+	}
+	return htmltext.CleanText(value)
 }
 
 func (a *Adapter) PreferChapterTitle(current, candidate string) bool {
@@ -742,6 +1314,14 @@ func (a *Adapter) IsDetailURL(rawURL string) bool {
 	return parsed.Path == "/novel/intro" || parsed.Path == "/novel/chapter"
 }
 
+func (a *Adapter) IsListLoadURL(rawURL string) bool {
+	parsed, err := url.Parse(absoluteURL(BaseURL, rawURL))
+	if err != nil {
+		return false
+	}
+	return parsed.Path == "/novel/load"
+}
+
 func (a *Adapter) IsChapterURL(rawURL string) bool {
 	parsed, err := url.Parse(absoluteURL(BaseURL, rawURL))
 	return err == nil && parsed.Path == "/novel/chapter"
@@ -790,40 +1370,6 @@ func (a *Adapter) CanonicalURL(sourceID string) string {
 	return BaseURL + "/novel/intro?id=" + sourceID
 }
 
-func DownloadCoverFromPage(page playwright.Page, coverURL string) (CoverData, error) {
-	if coverURL == "" {
-		return CoverData{}, nil
-	}
-	response, err := page.Request().Get(coverURL, playwright.APIRequestContextGetOptions{
-		Timeout: playwright.Float(30000),
-	})
-	if err != nil {
-		return CoverData{}, err
-	}
-	defer response.Dispose()
-	if !response.Ok() {
-		return CoverData{}, fmt.Errorf("cover download failed HTTP %d: %s", response.Status(), coverURL)
-	}
-	contentType := response.Headers()["content-type"]
-	if !strings.HasPrefix(contentType, "image/") {
-		return CoverData{}, fmt.Errorf("cover URL returned non-image type %s: %s", contentType, coverURL)
-	}
-	body, err := response.Body()
-	if err != nil {
-		return CoverData{}, err
-	}
-	if len(body) > MaxCoverSizeBytes {
-		return CoverData{}, fmt.Errorf("cover image exceeds %d bytes: %s", MaxCoverSizeBytes, coverURL)
-	}
-	hash := sha256.Sum256(body)
-	return CoverData{
-		Base64:    base64.StdEncoding.EncodeToString(body),
-		MimeType:  strings.TrimSpace(strings.Split(contentType, ";")[0]),
-		SizeBytes: len(body),
-		Hash:      hex.EncodeToString(hash[:]),
-	}, nil
-}
-
 func parseOptionsFromRequest(request map[string]any) ParseDetailOptions {
 	options := ParseDetailOptions{}
 	if request == nil {
@@ -832,8 +1378,24 @@ func parseOptionsFromRequest(request map[string]any) ParseDetailOptions {
 	if fn, ok := request["_article_summary"].(func(siteCode, sourceID string) (ArticleSummary, error)); ok {
 		options.ArticleSummary = fn
 	}
+	options.ReadyChapters, _ = request["_ready_chapters"].(func(string, string, string) map[string]bool)
 	if fn, ok := request["_save_chapter"].(func(article model.Article, chapter model.Chapter) error); ok {
 		options.SaveChapter = fn
+	}
+	if fn, ok := request["_chapter_progress"].(func(ref model.DetailRef, bookTitle string, total, done, chapterNo int, chapterTitle string)); ok {
+		options.ChapterProgress = fn
+	}
+	if fn, ok := request["_chapter_skipped"].(func(ref model.DetailRef, bookTitle string, total, done, chapterNo int, chapterTitle, reason string)); ok {
+		options.ChapterSkipped = fn
+	}
+	if fn, ok := request["_reserve_chapter"].(func(context.Context) error); ok {
+		options.ReserveChapter = fn
+	}
+	if fn, ok := request["_release_chapter"].(func(context.Context)); ok {
+		options.ReleaseChapter = fn
+	}
+	if fn, ok := request["_backfill_volumes"].(func(siteCode, sourceID string, chapters []ChapterVolumeInfo) error); ok {
+		options.BackfillVolumes = fn
 	}
 	return options
 }
@@ -873,7 +1435,7 @@ func firstSelection(root *goquery.Selection, selectors []string) *goquery.Select
 }
 
 func (a *Adapter) RejectVerificationHTML(root *goquery.Selection, title, rawHTML, sourceURL string) error {
-	normalEvidence := hasAnySelector(root, a.NormalContentSelectors())
+	normalEvidence := hasAnySelector(root, a.Metadata().NormalSelectors)
 	visibleText := htmltext.CleanText(root.Text())
 	if !verification.PageSignalsRequireVerification(title, visibleText, rawHTML, normalEvidence, false) {
 		return nil
@@ -894,10 +1456,13 @@ func hasAnySelector(root *goquery.Selection, selectors []string) bool {
 	return false
 }
 
-func selectedTexts(root *goquery.Selection, selector string) []string {
+func selectedTagTexts(root *goquery.Selection, selector string) []string {
 	values := make([]string, 0)
 	root.Find(selector).Each(func(_ int, selection *goquery.Selection) {
-		value := htmltext.CleanText(selection.Text())
+		clone := selection.Clone()
+		clone.Find("em").Remove()
+		value := htmltext.CleanText(clone.Text())
+		value = strings.TrimSpace(strings.TrimPrefix(value, "#"))
 		if value != "" {
 			values = append(values, value)
 		}
@@ -1076,6 +1641,24 @@ func (q *orderedQuery) Set(key, value string) {
 		q.keys = append(q.keys, key)
 	}
 	q.values[key] = value
+}
+
+func (q orderedQuery) Get(key string) string {
+	return q.values[key]
+}
+
+func (q *orderedQuery) Del(key string) {
+	if _, ok := q.values[key]; !ok {
+		return
+	}
+	delete(q.values, key)
+	keys := q.keys[:0]
+	for _, existing := range q.keys {
+		if existing != key {
+			keys = append(keys, existing)
+		}
+	}
+	q.keys = keys
 }
 
 func (q orderedQuery) Encode() string {

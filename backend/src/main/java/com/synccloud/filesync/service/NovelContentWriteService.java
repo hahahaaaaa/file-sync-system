@@ -72,6 +72,11 @@ public class NovelContentWriteService {
         return (long) Math.max(utf8Bytes(text), Math.max(utf8Bytes(html), utf8Bytes(markdown)));
     }
 
+    /** 章节/整本正文字段的 content_hash（与分段表同算法）。 */
+    public String contentHash(String text) {
+        return hash(text);
+    }
+
     private void saveSegments(Long articleId, Long chapterId, String segmentType, String title, String text, String html, String markdown) {
         List<String> textParts = splitByUtf8Bytes(text);
         List<String> htmlParts = splitByUtf8Bytes(html);

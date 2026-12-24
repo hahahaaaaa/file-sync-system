@@ -1,6 +1,7 @@
 package com.synccloud.filesync.controller;
 
 import com.synccloud.filesync.dto.ApiResponse;
+import com.synccloud.filesync.service.NovelBookCacheService;
 import com.synccloud.filesync.dto.CrawlerArticleSummaryDTO;
 import com.synccloud.filesync.dto.CrawlerBrowserInstanceUpdateRequest;
 import com.synccloud.filesync.dto.CrawlerSessionBundleUploadRequest;
@@ -12,14 +13,15 @@ import com.synccloud.filesync.dto.CrawlerTaskRuntimeConfigDTO;
 import com.synccloud.filesync.dto.NovelArticleChapterSaveRequest;
 import com.synccloud.filesync.dto.NovelArticleDetailDTO;
 import com.synccloud.filesync.dto.NovelArticleSaveRequest;
+import com.synccloud.filesync.dto.NovelChapterVolumeBackfillRequest;
 import com.synccloud.filesync.entity.CrawlerBrowserInstance;
+import com.synccloud.filesync.entity.FileFilterList;
 import com.synccloud.filesync.entity.CrawlerProxy;
 import com.synccloud.filesync.entity.CrawlerSessionBundle;
-import com.synccloud.filesync.entity.CrawlerSite;
 import com.synccloud.filesync.entity.CrawlerTask;
 import com.synccloud.filesync.entity.NovelChapter;
-import com.synccloud.filesync.repository.CrawlerSiteRepository;
 import com.synccloud.filesync.service.CrawlerRuntimeConfigService;
+import com.synccloud.filesync.service.CrawlerFilterService;
 import com.synccloud.filesync.service.CrawlerSettingsService;
 import com.synccloud.filesync.service.CrawlerTaskService;
 import com.synccloud.filesync.service.NovelArticleService;
@@ -47,10 +49,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class CrawlerController {
     private final CrawlerTaskService taskService;
-    private final CrawlerSiteRepository siteRepository;
+    private final NovelBookCacheService bookCache;
     private final CrawlerSettingsService settingsService;
     private final NovelArticleService novelArticleService;
     private final CrawlerRuntimeConfigService runtimeConfigService;
+    private final CrawlerFilterService filterService;
+    private final com.synccloud.filesync.service.CrawlerBrowserManagerClient managerClient;
 
     @PostMapping("/tasks")
     public ApiResponse<CrawlerTask> createTask(@Valid @RequestBody CrawlerTaskCreateRequest request) {
@@ -94,6 +98,15 @@ public class CrawlerController {
         }
     }
 
+    @PostMapping("/tasks/{id}/run")
+    public ApiResponse<CrawlerTask> runNow(@PathVariable Long id) {
+        try {
+            return ApiResponse.success(taskService.runNow(id));
+        } catch (Exception e) {
+            return ApiResponse.error("启动任务失败: " + e.getMessage());
+        }
+    }
+
     @PostMapping("/tasks/{id}/retry")
     public ApiResponse<CrawlerTask> retry(@PathVariable Long id) {
         try {
@@ -131,30 +144,81 @@ public class CrawlerController {
         }
     }
 
+    @PostMapping({"/tasks/{id}/pause", "/internal/tasks/{id}/pause"})
+    public ApiResponse<CrawlerTask> pause(@PathVariable Long id,
+                                          @RequestBody(required = false) com.synccloud.filesync.dto.CrawlerPauseRequest request) {
+        try {
+            return ApiResponse.success(taskService.pause(id, request));
+        } catch (Exception e) {
+            return ApiResponse.error("暂停任务失败: " + e.getMessage());
+        }
+    }
+
+    @PostMapping("/tasks/{id}/resume")
+    public ApiResponse<CrawlerTask> resume(@PathVariable Long id) {
+        try {
+            return ApiResponse.success(taskService.resume(id));
+        } catch (Exception e) {
+            return ApiResponse.error("恢复任务失败: " + e.getMessage());
+        }
+    }
+
     @GetMapping("/tasks/{id}/logs")
     public ApiResponse<List<CrawlerTaskLogEntry>> logs(@PathVariable Long id) {
         return ApiResponse.success(taskService.getLogs(id));
     }
 
-    @GetMapping("/sites")
-    public ApiResponse<List<CrawlerSite>> listSites() {
-        return ApiResponse.success(siteRepository.findAll());
+    // ---- 采集全局黑白名单（所有采集任务共用一份，复用 file_filter_list，scope=CRAWL） ----
+
+    @GetMapping("/filters")
+    public ApiResponse<List<FileFilterList>> listFilters(@RequestParam(required = false) String listType,
+                                                         @RequestParam(required = false) String siteCode,
+                                                         @RequestParam(required = false) String keyword) {
+        return ApiResponse.success(filterService.list(listType, siteCode, keyword));
     }
 
-    @PutMapping("/sites/{code}")
-    public ApiResponse<CrawlerSite> updateSite(@PathVariable String code, @RequestBody CrawlerSite request) {
+    @PostMapping("/filters")
+    public ApiResponse<FileFilterList> addFilter(@RequestBody FilterEntryRequest request) {
         try {
-            CrawlerSite existing = siteRepository.findById(code)
-                    .orElseThrow(() -> new IllegalArgumentException("站点不存在: " + code));
-            if (request.getName() != null) existing.setName(request.getName());
-            if (request.getBaseUrl() != null) existing.setBaseUrl(request.getBaseUrl());
-            if (request.getAdapter() != null) existing.setAdapter(request.getAdapter());
-            if (request.getEnabled() != null) existing.setEnabled(request.getEnabled());
-            if (request.getSelectorConfigJson() != null) existing.setSelectorConfigJson(request.getSelectorConfigJson());
-            return ApiResponse.success(siteRepository.save(existing));
-        } catch (Exception e) {
-            return ApiResponse.error("更新站点失败: " + e.getMessage());
+            return ApiResponse.success(filterService.add(request.listType(), request.matchType(),
+                    request.value(), request.label(), request.siteCode(), request.reason()));
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(e.getMessage());
         }
+    }
+
+    @PutMapping("/filters/{id}/enabled")
+    public ApiResponse<FileFilterList> setFilterEnabled(@PathVariable Long id,
+                                                        @RequestParam boolean enabled) {
+        try {
+            return ApiResponse.success(filterService.setEnabled(id, enabled));
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(e.getMessage());
+        }
+    }
+
+    @DeleteMapping("/filters/{id}")
+    public ApiResponse<Void> deleteFilter(@PathVariable Long id) {
+        try {
+            filterService.delete(id);
+            return ApiResponse.success(null);
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(e.getMessage());
+        }
+    }
+
+    /**
+     * worker 拉取采集名单。{@code siteCode=*} 或留空表示不按站点过滤；
+     * 条目上的 {@code siteCode} 为空表示对所有站点生效。
+     */
+    @GetMapping("/internal/filters")
+    public ApiResponse<Map<String, Object>> internalFilters(@RequestParam(required = false) String siteCode) {
+        return ApiResponse.success(filterService.forWorker(siteCode));
+    }
+
+    /** 采集名单的新增请求体：value 是作品 ID / 完整链接（ID）或书名（TITLE）。 */
+    public record FilterEntryRequest(String listType, String matchType, String value,
+                                     String label, String siteCode, String reason) {
     }
 
     @GetMapping("/proxies")
@@ -180,11 +244,29 @@ public class CrawlerController {
         }
     }
 
+    @DeleteMapping("/proxies/{id}")
+    public ApiResponse<Void> deleteProxy(@PathVariable Long id) {
+        try {
+            settingsService.deleteProxy(id);
+            return ApiResponse.success(null);
+        } catch (Exception e) {
+            return ApiResponse.error("删除代理失败: " + e.getMessage());
+        }
+    }
+
     @GetMapping("/browser-sessions")
     public ApiResponse<List<CrawlerSessionBundle>> listBrowserSessions(@RequestParam(required = false) String siteCode) {
         return ApiResponse.success(settingsService.listSessionBundles(siteCode));
     }
 
+    @GetMapping("/browser-profiles")
+    public ApiResponse<List<Map<String, Object>>> listBrowserProfiles() {
+        try {
+            return ApiResponse.success(managerClient.listProfiles());
+        } catch (Exception e) {
+            return ApiResponse.error("读取浏览器会话失败: " + e.getMessage());
+        }
+    }
     @GetMapping("/session-bundles")
     public ApiResponse<List<CrawlerSessionBundle>> listSessionBundles(@RequestParam(required = false) String siteCode) {
         return ApiResponse.success(settingsService.listSessionBundles(siteCode));
@@ -216,6 +298,19 @@ public class CrawlerController {
         } catch (Exception e) {
             return ApiResponse.error("测试会话包失败: " + e.getMessage());
         }
+    }
+
+    @PostMapping("/internal/tasks/{id}/reader-cache")
+    public ApiResponse<NovelBookCacheService.Plan> readerCachePlan(
+            @PathVariable Long id, @RequestBody NovelBookCacheService.Batch batch) {
+        return ApiResponse.success(bookCache.plan(id, batch));
+    }
+
+    @PostMapping("/internal/tasks/{id}/reader-cache/{chapterId}")
+    public ApiResponse<Boolean> readerCacheChapter(@PathVariable Long id, @PathVariable Long chapterId,
+                                                  @RequestBody NovelBookCacheService.Batch batch) {
+        bookCache.cacheChapter(id, batch, chapterId);
+        return ApiResponse.success(true);
     }
 
     @PostMapping("/internal/tasks/{id}/heartbeat")
@@ -257,6 +352,20 @@ public class CrawlerController {
         }
     }
 
+    /** worker 上报实际生效的代理，任务详情据此核对「页面显示 = 实际执行」。 */
+    @PostMapping("/internal/tasks/{id}/effective-proxy")
+    public ApiResponse<Void> reportEffectiveProxy(@PathVariable Long id,
+                                                  @RequestBody(required = false) Map<String, Object> body) {
+        try {
+            String source = body == null ? null : (body.get("source") == null ? null : String.valueOf(body.get("source")));
+            String summary = body == null ? null : (body.get("summary") == null ? null : String.valueOf(body.get("summary")));
+            runtimeConfigService.reportEffectiveProxy(id, source, summary);
+            return ApiResponse.success(null);
+        } catch (Exception e) {
+            return ApiResponse.error("上报生效代理失败: " + e.getMessage());
+        }
+    }
+
     @PostMapping("/internal/tasks/{id}/progress")
     public ApiResponse<CrawlerTask> progress(@PathVariable Long id, @RequestBody CrawlerTaskProgressRequest request) {
         try {
@@ -272,10 +381,26 @@ public class CrawlerController {
         return ApiResponse.success(Map.of("exists", novelArticleService.articleExists(siteCode, sourceId)));
     }
 
+    @GetMapping("/internal/articles/cross-site-duplicate")
+    public ApiResponse<Map<String, Object>> crossSiteDuplicate(@RequestParam String siteCode,
+                                                               @RequestParam(required = false) String title,
+                                                               @RequestParam(required = false) String author) {
+        return ApiResponse.success(novelArticleService.findCrossSiteDuplicate(siteCode, title, author));
+    }
     @PostMapping("/internal/articles/existing-source-ids")
     public ApiResponse<Map<String, List<String>>> existingSourceIds(@RequestParam String siteCode,
                                                                     @RequestBody List<String> sourceIds) {
         return ApiResponse.success(Map.of("sourceIds", novelArticleService.findExistingSourceIds(siteCode, sourceIds)));
+    }
+
+    /** 增量采集：该作品已入库章节的 sourceId（worker 据此跳过已抓过的章节/话）。 */
+    @GetMapping("/internal/articles/chapter-source-ids")
+    public ApiResponse<Map<String, List<String>>> chapterSourceIds(@RequestParam String siteCode,
+                                                                 @RequestParam String sourceId,
+                                                                 @RequestParam(required = false) String title,
+                                                                 @RequestParam(required = false) String author) {
+        return ApiResponse.success(Map.of("sourceIds",
+                novelArticleService.findChapterSourceIds(siteCode, sourceId, title, author)));
     }
 
     @GetMapping("/internal/articles/summary")
@@ -296,12 +421,66 @@ public class CrawlerController {
     }
 
     @PostMapping("/internal/articles/chapters")
-    public ApiResponse<NovelChapter> saveArticleChapter(@RequestBody NovelArticleChapterSaveRequest request) {
+    public ApiResponse<Map<String, Object>> saveArticleChapter(@RequestBody NovelArticleChapterSaveRequest request) {
         try {
-            return ApiResponse.success(novelArticleService.saveChapterFromWorker(request));
+            NovelArticleService.SavedChapter saved = novelArticleService.saveChapterFromWorker(request);
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("chapter", saved.chapter());
+            // 需求 #5：worker 据此区分「新增」与「更新」，累计 insertedChapterCount
+            body.put("created", saved.created());
+            return ApiResponse.success(body);
         } catch (Exception e) {
             log.error("保存小说章节失败", e);
             return ApiResponse.error("保存小说章节失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 逐章落库收尾：跑一次保存后排重合并 + 推阅读器事件。
+     * worker 对非 UAA 适配器按章调用 {@link #saveArticleChapter}，整本写完后调本接口。
+     */
+    @PostMapping("/internal/articles/finalize")
+    public ApiResponse<Map<String, Object>> finalizeArticle(@RequestBody(required = false) Map<String, String> body) {
+        try {
+            Map<String, String> payload = body == null ? Map.of() : body;
+            return ApiResponse.success(
+                    novelArticleService.finalizeIncrementalSave(payload.get("siteCode"), payload.get("sourceId"),
+                            !"false".equalsIgnoreCase(payload.get("skipCrossSiteDuplicate"))));
+        } catch (Exception e) {
+            log.error("逐章落库收尾失败", e);
+            return ApiResponse.error("逐章落库收尾失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 分卷元数据回填：worker 拿到目录后把「章节 sourceId → 卷信息」批量写回已有章节。
+     *
+     * <p>为什么单独一个接口：增量采集对「已有正文」的章节是直接跳过的（不重抓正文），
+     * 所以存量书永远拿不到 V43 的卷字段。这里只更新元数据、不碰正文，成本是一次 UPDATE。</p>
+     */
+    @PostMapping("/internal/articles/chapter-volumes")
+    public ApiResponse<Map<String, Object>> backfillChapterVolumes(
+            @RequestBody NovelChapterVolumeBackfillRequest request) {
+        try {
+            int updated = novelArticleService.backfillChapterVolumes(request);
+            return ApiResponse.success(Map.of("updated", updated));
+        } catch (Exception e) {
+            log.error("回填分卷信息失败", e);
+            return ApiResponse.error("回填分卷信息失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * worker 批量写任务日志（抓一章 / 存一章逐条展示）。
+     * 与 progress 分开：这里只写 crawler_task_log，不动任务行的进度字段。
+     */
+    @PostMapping("/internal/tasks/{id}/logs")
+    public ApiResponse<Void> logs(@PathVariable Long id, @RequestBody(required = false) List<Map<String, String>> entries) {
+        try {
+            taskService.appendLogs(id, entries);
+            return ApiResponse.success(null);
+        } catch (Exception e) {
+            return ApiResponse.error("写入任务日志失败: " + e.getMessage());
         }
     }
 
@@ -313,7 +492,6 @@ public class CrawlerController {
             return ApiResponse.error("完成任务失败: " + e.getMessage());
         }
     }
-
     @PostMapping("/internal/tasks/{id}/fail")
     public ApiResponse<CrawlerTask> fail(@PathVariable Long id, @RequestBody(required = false) Map<String, String> request) {
         try {

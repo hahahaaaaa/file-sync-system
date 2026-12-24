@@ -1,279 +1,303 @@
 <template>
-  <div class="cron-scheduler" :class="{ compact: isCompact, 'full-mode': !isCompact }">
+  <div class="w-full">
     <!-- 启用开关 -->
-    <el-switch
-      v-if="showSwitch"
-      v-model="enabledLocal"
-      active-text="启用定时任务"
-      @change="handleEnabledChange"
-      class="enable-switch vercel-switch"
-    />
-    
+    <div v-if="showSwitch" class="flex items-center gap-2 mb-4">
+      <GSwitch
+        v-model="enabledLocal"
+        @change="handleEnabledChange"
+      />
+      <span class="text-sm font-medium text-gray-700">启用定时任务</span>
+    </div>
+
     <!-- 紧凑模式 -->
     <template v-if="isCompact">
-      <div class="compact-container vercel-card" :class="{ disabled: !enabledLocal && showSwitch }">
+      <div
+        class="bg-white rounded-md shadow-card p-5"
+        :class="{ 'opacity-60 pointer-events-none': !enabledLocal && showSwitch }"
+      >
         <!-- 常用频率图标 -->
-        <div class="compact-frequency-icons">
+        <div class="flex flex-wrap gap-2.5 mb-4">
           <div
             v-for="freq in visibleFrequencyOptions"
             :key="freq.value"
-            class="freq-icon-item"
-            :class="{ active: currentFrequency === freq.value }"
+            class="group inline-flex items-center gap-2 px-3.5 py-2.5 rounded-md cursor-pointer transition-all duration-200"
+            :class="currentFrequency === freq.value
+              ? 'bg-gray-900 ring-1 ring-inset ring-gray-900'
+              : 'bg-white ring-1 ring-inset ring-gray-200 hover:ring-gray-400 hover:bg-gray-50'"
             @click="selectFrequency(freq.value)"
           >
-            <LucideIcon :name="getFrequencyIcon(freq.value)" size="14" class="freq-icon" />
-            <span class="freq-label">{{ freq.label }}</span>
+            <LucideIcon
+              :name="getFrequencyIcon(freq.value)"
+              size="14"
+              class="transition-colors duration-200"
+              :class="currentFrequency === freq.value ? 'text-white' : 'text-gray-500 group-hover:text-gray-900'"
+            />
+            <span
+              class="text-[13px] font-medium transition-colors duration-200"
+              :class="currentFrequency === freq.value ? 'text-white' : 'text-gray-600 group-hover:text-gray-900'"
+            >{{ freq.label }}</span>
           </div>
         </div>
-        
+
         <!-- 频率描述 -->
-        <div class="compact-description vercel-info-box">
-          <LucideIcon name="Info" size="12" class="info-icon" />
-          <span class="description-text">{{ cronDescription || '请选择执行频率' }}</span>
-          <span v-if="nextRunTime" class="next-run-time">{{ nextRunTime }}</span>
+        <div class="flex items-center gap-2 px-3.5 py-3 mb-4 bg-gray-50 rounded shadow-border">
+          <LucideIcon name="Info" size="12" class="shrink-0 text-link" />
+          <span class="flex-1 text-[13px] text-gray-600">{{ cronDescription || '请选择执行频率' }}</span>
+          <span
+            v-if="nextRunTime"
+            class="text-xs text-link font-semibold whitespace-nowrap bg-info-light px-2 py-1 rounded-sm"
+          >{{ nextRunTime }}</span>
         </div>
-        
+
         <!-- 自定义频率 Cron 输入框 -->
-        <div v-if="currentFrequency === 'CUSTOM'" class="compact-cron-input">
-          <el-input
-            v-model="cronExpression"
-            placeholder="Cron 表达式，如：0 0 2 * * ?"
-            size="small"
-            clearable
-            @input="validateAndEmit"
-            class="vercel-input"
-          >
-            <template #append>
-              <el-button size="small" @click="showCronBuilder = !showCronBuilder" class="vercel-button-secondary">
-                <LucideIcon :name="showCronBuilder ? 'ChevronUp' : 'ChevronDown'" size="14" />
-              </el-button>
-            </template>
-          </el-input>
-          <div v-if="cronError" class="cron-error">
+        <div v-if="currentFrequency === 'CUSTOM'" class="mb-4">
+          <div class="flex items-center gap-2">
+            <div class="flex-1">
+              <GInput
+                v-model="cronExpression"
+                placeholder="Cron 表达式，如：0 0 2 * * ?"
+                size="small"
+                clearable
+                @input="validateAndEmit"
+              />
+            </div>
+            <GButton
+              size="small"
+              :icon="showCronBuilder ? 'ChevronUp' : 'ChevronDown'"
+              @click="showCronBuilder = !showCronBuilder"
+            />
+          </div>
+          <div v-if="cronError" class="flex items-center gap-1.5 mt-2 text-xs font-medium text-danger">
             <LucideIcon name="AlertCircle" size="12" /> {{ cronError }}
           </div>
         </div>
-        
+
         <!-- 高级选项展开按钮 -->
         <button
           v-if="!isExpanded"
           @click="isExpanded = true"
-          class="expand-btn vercel-btn-secondary"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white text-gray-700 shadow-border rounded text-[13px] font-medium font-[inherit] cursor-pointer transition-all duration-200 hover:bg-gray-50 hover:text-gray-900"
         >
           <LucideIcon name="Settings2" size="14" />
           <span>高级选项</span>
           <LucideIcon name="ChevronDown" size="14" />
         </button>
-        
+
         <!-- 高级选项内容 -->
-        <el-collapse-transition>
-          <div v-show="isExpanded" class="advanced-section">
-            <div class="advanced-divider"></div>
-            
-            <!-- 完整频率选择器（包含隐藏的选项） -->
-            <div v-if="hasHiddenOptions" class="full-frequency-selector">
-              <div class="selector-label">更多选项：</div>
-              <div class="hidden-options">
-                <div
-                  v-for="freq in hiddenFrequencyOptions"
-                  :key="freq.value"
-                  class="hidden-freq-item"
-                  :class="{ active: currentFrequency === freq.value }"
-                  @click="selectFrequency(freq.value)"
-                >
-                  <LucideIcon :name="getFrequencyIcon(freq.value)" size="12" />
-                  {{ freq.label }}
-                </div>
+        <div v-show="isExpanded" class="mt-4">
+          <div class="h-px bg-gray-200 mb-4"></div>
+
+          <!-- 完整频率选择器（包含隐藏的选项） -->
+          <div v-if="hasHiddenOptions" class="mb-4">
+            <div class="text-[13px] font-medium text-gray-600 mb-2.5">更多选项：</div>
+            <div class="flex flex-wrap gap-2">
+              <div
+                v-for="freq in hiddenFrequencyOptions"
+                :key="freq.value"
+                class="inline-flex items-center gap-1.5 px-3 py-2 rounded text-xs font-medium cursor-pointer transition-all duration-200"
+                :class="currentFrequency === freq.value
+                  ? 'bg-gray-900 text-white ring-1 ring-inset ring-gray-900'
+                  : 'bg-white text-gray-600 ring-1 ring-inset ring-gray-200 hover:ring-gray-400 hover:text-gray-900 hover:bg-gray-50'"
+                @click="selectFrequency(freq.value)"
+              >
+                <LucideIcon :name="getFrequencyIcon(freq.value)" size="12" />
+                {{ freq.label }}
               </div>
             </div>
-            
-            <!-- 详细配置区域 -->
-            <div v-if="currentFrequency === 'INTERVAL'" class="advanced-config vercel-card">
-              <div class="config-row">
-                <span class="config-label">间隔：</span>
-                <el-input-number
+          </div>
+
+          <!-- 详细配置区域 -->
+          <div v-if="currentFrequency === 'INTERVAL'" class="bg-white rounded-md shadow-card p-4 mb-4">
+            <div class="flex items-center gap-2.5 mb-3">
+              <span class="text-[13px] font-medium text-gray-700 whitespace-nowrap">间隔：</span>
+              <div class="w-28">
+                <GInputNumber
                   v-model="intervalMinutes"
                   :min="1"
                   :max="60"
                   :step="1"
-                  size="small"
-                  controls-position="right"
                   @change="updateCronFromInterval"
-                  class="vercel-input-number"
-                />
-                <span class="unit">分钟</span>
-              </div>
-              <div class="quick-tags">
-                <el-tag
-                  v-for="min in [5, 15, 30]"
-                  :key="min"
-                  size="small"
-                  :type="intervalMinutes === min ? 'primary' : 'info'"
-                  class="quick-tag vercel-tag"
-                  @click="setIntervalMinutes(min)"
-                >
-                  每{{ min }}分钟
-                </el-tag>
-              </div>
-            </div>
-            
-            <div v-else-if="currentFrequency === 'DAILY'" class="advanced-config vercel-card">
-              <div class="config-row">
-                <span class="config-label">执行时间：</span>
-                <el-time-picker
-                  v-model="dailyTime"
-                  format="HH:mm"
-                  value-format="HH:mm"
-                  placeholder="选择时间"
-                  size="small"
-                  @change="updateCronFromDaily"
-                  class="vercel-time-picker"
                 />
               </div>
+              <span class="text-[13px] text-gray-500">分钟</span>
             </div>
-            
-            <div v-else-if="currentFrequency === 'WEEKLY'" class="advanced-config vercel-card">
-              <div class="config-row">
-                <span class="config-label">执行时间：</span>
-                <el-select v-model="weeklyDay" placeholder="星期" size="small" style="width: 100px;" class="vercel-select">
-                  <el-option
-                    v-for="day in WEEK_DAYS"
-                    :key="day.value"
-                    :label="day.label"
-                    :value="day.value"
-                  />
-                </el-select>
-                <el-time-picker
-                  v-model="weeklyTime"
-                  format="HH:mm"
-                  value-format="HH:mm"
-                  placeholder="时间"
-                  size="small"
-                  style="margin-left: 8px;"
-                  @change="updateCronFromWeekly"
-                  class="vercel-time-picker"
-                />
-              </div>
+            <div class="flex flex-wrap gap-2">
+              <GTag
+                v-for="min in [5, 15, 30]"
+                :key="min"
+                :type="intervalMinutes === min ? 'blue' : 'info'"
+                class="cursor-pointer select-none"
+                @click="setIntervalMinutes(min)"
+              >
+                每{{ min }}分钟
+              </GTag>
             </div>
-            
-            <div v-else-if="currentFrequency === 'CUSTOM'" class="advanced-config vercel-card">
-              <div class="cron-builder-compact">
-                <div v-show="showCronBuilder" class="builder-panel">
-                  <el-tabs v-model="builderTab" @tab-change="buildCronFromBuilder" size="small" class="vercel-tabs">
-                    <el-tab-pane name="minute" label="分钟">
-                      <el-radio-group v-model="builder.everyNMinutes" @change="buildCronFromBuilder" size="small" class="vercel-radio-group">
-                        <el-radio :value="1">每分钟</el-radio>
-                        <el-radio :value="5">每 5 分</el-radio>
-                        <el-radio :value="10">每 10 分</el-radio>
-                        <el-radio :value="15">每 15 分</el-radio>
-                        <el-radio :value="30">每 30 分</el-radio>
-                      </el-radio-group>
-                    </el-tab-pane>
-                    <el-tab-pane name="hour" label="小时">
-                      <el-radio-group v-model="builder.everyNHours" @change="buildCronFromBuilder" size="small" class="vercel-radio-group">
-                        <el-radio :value="1">每小时</el-radio>
-                        <el-radio :value="2">每 2 小时</el-radio>
-                        <el-radio :value="4">每 4 小时</el-radio>
-                        <el-radio :value="6">每 6 小时</el-radio>
-                        <el-radio :value="12">每 12 小时</el-radio>
-                      </el-radio-group>
-                    </el-tab-pane>
-                    <el-tab-pane name="day" label="每天">
-                      <div class="builder-row">
-                        <el-time-picker
-                          v-model="builder.dailyTime"
-                          format="HH:mm"
-                          value-format="HH:mm"
-                          placeholder="时间"
-                          size="small"
-                          @change="buildCronFromBuilder"
-                          class="vercel-time-picker"
-                        />
-                      </div>
-                    </el-tab-pane>
-                    <el-tab-pane name="week" label="每周">
-                      <div class="builder-row">
-                        <el-select v-model="builder.weeklyDay" size="small" style="width: 90px;" class="vercel-select">
-                          <el-option
-                            v-for="day in WEEK_DAYS"
-                            :key="day.value"
-                            :label="day.label"
-                            :value="day.value"
-                          />
-                        </el-select>
-                        <el-time-picker
-                          v-model="builder.dailyTime"
-                          format="HH:mm"
-                          value-format="HH:mm"
-                          placeholder="时间"
-                          size="small"
-                          style="margin-left: 8px;"
-                          @change="buildCronFromBuilder"
-                          class="vercel-time-picker"
-                        />
-                      </div>
-                    </el-tab-pane>
-                  </el-tabs>
-                </div>
-              </div>
-            </div>
-            
-            <!-- 收起按钮 -->
-            <button
-              @click="isExpanded = false"
-              class="collapse-btn vercel-btn-secondary"
-            >
-              <LucideIcon name="ChevronUp" size="14" />
-              <span>收起</span>
-            </button>
           </div>
-        </el-collapse-transition>
+
+          <div v-else-if="currentFrequency === 'DAILY'" class="bg-white rounded-md shadow-card p-4 mb-4">
+            <div class="flex items-center gap-2.5">
+              <span class="text-[13px] font-medium text-gray-700 whitespace-nowrap">执行时间：</span>
+              <div class="w-32">
+                <GInput
+                  v-model="dailyTime"
+                  type="time"
+                  size="small"
+                  placeholder="选择时间"
+                  @change="updateCronFromDaily"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div v-else-if="currentFrequency === 'WEEKLY'" class="bg-white rounded-md shadow-card p-4 mb-4">
+            <div class="flex items-center gap-2.5">
+              <span class="text-[13px] font-medium text-gray-700 whitespace-nowrap">执行时间：</span>
+              <div class="w-[100px]">
+                <GSelect
+                  v-model="weeklyDay"
+                  :options="WEEK_DAYS"
+                  placeholder="星期"
+                  size="small"
+                />
+              </div>
+              <div class="w-32">
+                <GInput
+                  v-model="weeklyTime"
+                  type="time"
+                  size="small"
+                  placeholder="时间"
+                  @change="updateCronFromWeekly"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div v-else-if="currentFrequency === 'CUSTOM'" class="bg-white rounded-md shadow-card p-4 mb-4">
+            <div v-show="showCronBuilder" class="mt-1">
+              <GTabs
+                v-model="builderTab"
+                :tabs="[
+                  { name: 'minute', label: '分钟' },
+                  { name: 'hour', label: '小时' },
+                  { name: 'day', label: '每天' },
+                  { name: 'week', label: '每周' }
+                ]"
+                @change="buildCronFromBuilder"
+              >
+                <div v-if="builderTab === 'minute'">
+                  <GRadioGroup v-model="builder.everyNMinutes" @change="buildCronFromBuilder">
+                    <GRadio :value="1" label="每分钟" />
+                    <GRadio :value="5" label="每 5 分" />
+                    <GRadio :value="10" label="每 10 分" />
+                    <GRadio :value="15" label="每 15 分" />
+                    <GRadio :value="30" label="每 30 分" />
+                  </GRadioGroup>
+                </div>
+                <div v-else-if="builderTab === 'hour'">
+                  <GRadioGroup v-model="builder.everyNHours" @change="buildCronFromBuilder">
+                    <GRadio :value="1" label="每小时" />
+                    <GRadio :value="2" label="每 2 小时" />
+                    <GRadio :value="4" label="每 4 小时" />
+                    <GRadio :value="6" label="每 6 小时" />
+                    <GRadio :value="12" label="每 12 小时" />
+                  </GRadioGroup>
+                </div>
+                <div v-else-if="builderTab === 'day'">
+                  <div class="flex items-center">
+                    <div class="w-32">
+                      <GInput
+                        v-model="builder.dailyTime"
+                        type="time"
+                        size="small"
+                        placeholder="时间"
+                        @change="buildCronFromBuilder"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div v-else-if="builderTab === 'week'">
+                  <div class="flex items-center gap-2">
+                    <div class="w-[90px]">
+                      <GSelect
+                        v-model="builder.weeklyDay"
+                        :options="WEEK_DAYS"
+                        size="small"
+                      />
+                    </div>
+                    <div class="w-32">
+                      <GInput
+                        v-model="builder.dailyTime"
+                        type="time"
+                        size="small"
+                        placeholder="时间"
+                        @change="buildCronFromBuilder"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </GTabs>
+            </div>
+          </div>
+
+          <!-- 收起按钮 -->
+          <button
+            @click="isExpanded = false"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white text-gray-700 shadow-border rounded text-[13px] font-medium font-[inherit] cursor-pointer transition-all duration-200 hover:bg-gray-50 hover:text-gray-900"
+          >
+            <LucideIcon name="ChevronUp" size="14" />
+            <span>收起</span>
+          </button>
+        </div>
       </div>
     </template>
-    
+
     <!-- 完整模式 -->
     <template v-else>
       <!-- 完整选择器 -->
-      <div class="custom-selector-group vercel-selector-group" :class="{ disabled: !enabledLocal && showSwitch }">
+      <div
+        class="flex gap-3 my-4"
+        :class="{ 'opacity-50 pointer-events-none': !enabledLocal && showSwitch }"
+      >
         <div
           v-for="freq in frequencyOptions"
           :key="freq.value"
-          class="selector-item"
-          :class="{ active: currentFrequency === freq.value }"
+          class="flex-1 px-4 py-3.5 rounded-md text-center cursor-pointer transition-all duration-200 text-sm font-medium"
+          :class="currentFrequency === freq.value
+            ? 'bg-gray-900 text-white shadow-card'
+            : 'bg-white text-gray-600 shadow-card hover:bg-gray-50 hover:text-gray-900 hover:-translate-y-px'"
           @click="selectFrequency(freq.value)"
         >
           {{ freq.label }}
         </div>
       </div>
-      
+
       <!-- 详细配置区域 -->
-      <div v-if="currentFrequency === 'INTERVAL'" class="interval-config vercel-card">
-        <div class="config-row">
-          <el-input-number
-            v-model="intervalMinutes"
-            :min="1"
-            :max="60"
-            :step="1"
-            controls-position="right"
-            @change="updateCronFromInterval"
-            class="vercel-input-number"
-          />
-          <span class="interval-label">分钟</span>
+      <div v-if="currentFrequency === 'INTERVAL'" class="bg-white rounded-md shadow-card p-5 mt-4">
+        <div class="flex items-center gap-3 mb-4">
+          <div class="w-32">
+            <GInputNumber
+              v-model="intervalMinutes"
+              :min="1"
+              :max="60"
+              :step="1"
+              @change="updateCronFromInterval"
+            />
+          </div>
+          <span class="text-sm text-gray-600 font-medium">分钟</span>
         </div>
-        <div class="quick-options">
-          <el-tag
+        <div class="flex flex-wrap gap-2.5">
+          <GTag
             v-for="min in [5, 15, 30]"
             :key="min"
-            size="small"
-            :type="intervalMinutes === min ? 'primary' : 'info'"
-            class="quick-tag vercel-tag"
+            :type="intervalMinutes === min ? 'blue' : 'info'"
+            class="cursor-pointer select-none"
             @click="setIntervalMinutes(min)"
           >
             每{{ min }}分钟
-          </el-tag>
+          </GTag>
         </div>
       </div>
-      
+
       <!-- 其他详细配置... -->
       <!-- 保留原有的完整配置 -->
     </template>
@@ -283,6 +307,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import LucideIcon from '@/components/LucideIcon'
+import { GButton, GInput, GSelect, GInputNumber, GSwitch, GTag, GTabs, GRadioGroup, GRadio } from '@/components/ui'
 import {
   FREQUENCY_TYPES,
   WEEK_DAYS,
@@ -540,592 +565,3 @@ function handleEnabledChange(value) {
   emit('update:scheduleEnabled', value)
 }
 </script>
-
-<style scoped lang="scss">
-// Vercel Design System Variables
-:root {
-  --gray-50: #fafafa;
-  --gray-100: #f5f5f5;
-  --gray-200: #e5e5e5;
-  --gray-300: #d4d4d4;
-  --gray-400: #a3a3a3;
-  --gray-500: #737373;
-  --gray-600: #525252;
-  --gray-700: #404040;
-  --gray-800: #262626;
-  --gray-900: #171717;
-  --pure-white: #ffffff;
-  --link-blue: #0070f3;
-  --link-blue-hover: #0051a8;
-  --link-blue-light: rgba(0, 112, 243, 0.08);
-  --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.03), 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-border: rgba(0, 0, 0, 0.08);
-}
-
-.cron-scheduler {
-  width: 100%;
-  
-  // Vercel Switch Styles
-  .vercel-switch {
-    :deep(.el-switch__label) {
-      color: var(--gray-700);
-      font-weight: 500;
-    }
-    
-    :deep(.el-switch__core) {
-      background-color: var(--gray-300);
-      
-      &.is-checked {
-        background-color: var(--link-blue);
-      }
-    }
-  }
-  
-  // Vercel Card Styles
-  .vercel-card {
-    background: var(--pure-white);
-    border: 1px solid var(--shadow-border);
-    border-radius: 8px;
-    box-shadow: var(--shadow-card);
-  }
-  
-  // Vercel Info Box
-  .vercel-info-box {
-    background: var(--gray-50);
-    border: 1px solid var(--shadow-border);
-    border-radius: 6px;
-  }
-  
-  // Vercel Link
-  .vercel-link {
-    color: var(--link-blue) !important;
-    font-weight: 500 !important;
-    
-    &:hover {
-      color: var(--link-blue-hover) !important;
-    }
-  }
-  
-  // Vercel Tag
-  .vercel-tag {
-    border-radius: 6px !important;
-    font-weight: 500 !important;
-    cursor: pointer !important;
-    transition: all 0.2s ease !important;
-    
-    &.el-tag--primary {
-      background-color: var(--link-blue) !important;
-      border-color: var(--link-blue) !important;
-      color: white !important;
-    }
-    
-    &.el-tag--info {
-      background-color: var(--gray-100) !important;
-      border-color: var(--shadow-border) !important;
-      color: var(--gray-600) !important;
-      
-      &:hover {
-        background-color: var(--gray-200) !important;
-        color: var(--gray-700) !important;
-      }
-    }
-  }
-  
-  // Vercel Input
-  .vercel-input {
-    :deep(.el-input__wrapper) {
-      background-color: var(--pure-white);
-      border: 1px solid var(--shadow-border);
-      border-radius: 6px;
-      box-shadow: none;
-      transition: all 0.2s ease;
-      
-      &:hover {
-        border-color: var(--gray-400);
-      }
-      
-      &.is-focus {
-        border-color: var(--link-blue);
-        box-shadow: 0 0 0 3px rgba(0, 112, 243, 0.1);
-      }
-    }
-    
-    :deep(.el-input__inner) {
-      color: var(--gray-900);
-      font-size: 14px;
-      
-      &::placeholder {
-        color: var(--gray-500);
-      }
-    }
-  }
-  
-  // Vercel Button Secondary
-  .vercel-button-secondary {
-    background-color: var(--pure-white) !important;
-    border-color: var(--shadow-border) !important;
-    color: var(--gray-700) !important;
-    font-weight: 500 !important;
-    border-radius: 6px !important;
-    transition: all 0.2s ease !important;
-    
-    &:hover {
-      border-color: var(--gray-400) !important;
-      color: var(--gray-900) !important;
-      background-color: var(--gray-50) !important;
-    }
-  }
-  
-  // Vercel Input Number
-  .vercel-input-number {
-    :deep(.el-input__wrapper) {
-      border: 1px solid var(--shadow-border);
-      border-radius: 6px;
-      box-shadow: none;
-      
-      &:hover {
-        border-color: var(--gray-400);
-      }
-    }
-    
-    :deep(.el-input-number__decrease),
-    :deep(.el-input-number__increase) {
-      background: var(--gray-50);
-      border-color: var(--shadow-border);
-      color: var(--gray-600);
-      
-      &:hover {
-        color: var(--link-blue);
-        background: var(--gray-100);
-      }
-    }
-  }
-  
-  // Vercel Time Picker
-  .vercel-time-picker {
-    :deep(.el-input__wrapper) {
-      border: 1px solid var(--shadow-border);
-      border-radius: 6px;
-      box-shadow: none;
-      
-      &:hover {
-        border-color: var(--gray-400);
-      }
-      
-      &.is-focus {
-        border-color: var(--link-blue);
-        box-shadow: 0 0 0 3px rgba(0, 112, 243, 0.1);
-      }
-    }
-  }
-  
-  // Vercel Select
-  .vercel-select {
-    :deep(.el-input__wrapper) {
-      border: 1px solid var(--shadow-border);
-      border-radius: 6px;
-      box-shadow: none;
-      
-      &:hover {
-        border-color: var(--gray-400);
-      }
-    }
-  }
-  
-  // Vercel Tabs
-  .vercel-tabs {
-    :deep(.el-tabs__header) {
-      margin-bottom: 16px;
-    }
-    
-    :deep(.el-tabs__nav-wrap::after) {
-      height: 1px;
-      background-color: var(--shadow-border);
-    }
-    
-    :deep(.el-tabs__item) {
-      color: var(--gray-500);
-      font-weight: 500;
-      
-      &:hover {
-        color: var(--gray-700);
-      }
-      
-      &.is-active {
-        color: var(--link-blue);
-      }
-    }
-    
-    :deep(.el-tabs__active-bar) {
-      background-color: var(--link-blue);
-    }
-  }
-  
-  // Vercel Radio Group
-  .vercel-radio-group {
-    :deep(.el-radio) {
-      margin-right: 16px;
-      color: var(--gray-700);
-      
-      &:hover {
-        color: var(--gray-900);
-      }
-      
-      &.is-checked {
-        .el-radio__input.is-checked .el-radio__inner {
-          background-color: var(--link-blue);
-          border-color: var(--link-blue);
-        }
-        
-        .el-radio__label {
-          color: var(--link-blue);
-        }
-      }
-    }
-    
-    :deep(.el-radio__inner) {
-      &:hover {
-        border-color: var(--link-blue);
-      }
-    }
-  }
-  
-  &.compact {
-    .enable-switch {
-      margin-bottom: 16px;
-    }
-    
-    .compact-container {
-      padding: 20px;
-      
-      &.disabled {
-        opacity: 0.6;
-        pointer-events: none;
-      }
-    }
-    
-    .compact-frequency-icons {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 16px;
-      
-      .freq-icon-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 14px;
-        border: 1px solid var(--shadow-border);
-        border-radius: 8px;
-        background: var(--pure-white);
-        cursor: pointer;
-        transition: all 0.2s ease;
-        
-        .freq-icon {
-          color: var(--gray-500);
-          transition: color 0.2s ease;
-        }
-        
-        .freq-label {
-          font-size: 13px;
-          font-weight: 500;
-          color: var(--gray-600);
-          transition: color 0.2s ease;
-        }
-        
-        &:hover {
-          border-color: var(--gray-400);
-          background: var(--gray-50);
-          
-          .freq-icon,
-          .freq-label {
-            color: var(--gray-900);
-          }
-        }
-        
-        &.active {
-          border-color: var(--gray-900);
-          background: var(--gray-900);
-          
-          .freq-icon,
-          .freq-label {
-            color: var(--pure-white);
-          }
-        }
-      }
-    }
-    
-    .compact-description {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 12px 14px;
-      margin-bottom: 16px;
-      
-      .info-icon {
-        flex-shrink: 0;
-        color: var(--link-blue);
-      }
-      
-      .description-text {
-        flex: 1;
-        font-size: 13px;
-        color: var(--gray-600);
-      }
-      
-      .next-run-time {
-        font-size: 12px;
-        color: var(--link-blue);
-        font-weight: 600;
-        white-space: nowrap;
-        background: var(--link-blue-light);
-        padding: 4px 8px;
-        border-radius: 4px;
-      }
-    }
-    
-    .compact-cron-input {
-      margin-bottom: 16px;
-      
-      .cron-error {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-top: 8px;
-        font-size: 12px;
-        color: #ef4444;
-        font-weight: 500;
-      }
-    }
-    
-    .expand-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 8px 14px;
-      background: var(--pure-white);
-      color: var(--gray-700);
-      border: 1px solid var(--shadow-border);
-      border-radius: 6px;
-      font-size: 13px;
-      font-weight: 500;
-      font-family: inherit;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      
-      &:hover {
-        background: var(--gray-50);
-        border-color: var(--gray-400);
-        color: var(--gray-900);
-      }
-      
-      &:active {
-        background: var(--gray-100);
-        transform: translateY(0);
-      }
-      
-      &:focus-visible {
-        outline: 2px solid var(--link-blue);
-        outline-offset: 2px;
-      }
-    }
-    
-    .advanced-section {
-      margin-top: 16px;
-      
-      .advanced-divider {
-        height: 1px;
-        background: var(--shadow-border);
-        margin-bottom: 16px;
-      }
-      
-      .full-frequency-selector {
-        margin-bottom: 16px;
-        
-        .selector-label {
-          font-size: 13px;
-          font-weight: 500;
-          color: var(--gray-600);
-          margin-bottom: 10px;
-        }
-        
-        .hidden-options {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          
-          .hidden-freq-item {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 8px 12px;
-            border: 1px solid var(--shadow-border);
-            border-radius: 6px;
-            font-size: 12px;
-            font-weight: 500;
-            color: var(--gray-600);
-            background: var(--pure-white);
-            cursor: pointer;
-            transition: all 0.2s ease;
-            
-            &:hover {
-              border-color: var(--gray-400);
-              color: var(--gray-900);
-              background: var(--gray-50);
-            }
-            
-            &.active {
-              border-color: var(--gray-900);
-              background: var(--gray-900);
-              color: var(--pure-white);
-            }
-          }
-        }
-      }
-      
-      .advanced-config {
-        margin-bottom: 16px;
-        padding: 16px;
-        
-        .config-row {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          margin-bottom: 12px;
-          
-          &:last-child {
-            margin-bottom: 0;
-          }
-          
-          .config-label {
-            font-size: 13px;
-            font-weight: 500;
-            color: var(--gray-700);
-            white-space: nowrap;
-          }
-          
-          .unit {
-            font-size: 13px;
-            color: var(--gray-500);
-          }
-        }
-        
-        .quick-tags {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-        }
-      }
-      
-      .cron-builder-compact {
-        .builder-panel {
-          margin-top: 10px;
-          
-          .builder-row {
-            display: flex;
-            align-items: center;
-          }
-        }
-      }
-      
-      .collapse-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 8px 14px;
-        background: var(--pure-white);
-        color: var(--gray-700);
-        border: 1px solid var(--shadow-border);
-        border-radius: 6px;
-        font-size: 13px;
-        font-weight: 500;
-        font-family: inherit;
-        cursor: pointer;
-        transition: all 0.2s ease;
-        
-        &:hover {
-          background: var(--gray-50);
-          border-color: var(--gray-400);
-          color: var(--gray-900);
-        }
-        
-        &:active {
-          background: var(--gray-100);
-          transform: translateY(0);
-        }
-        
-        &:focus-visible {
-          outline: 2px solid var(--link-blue);
-          outline-offset: 2px;
-        }
-      }
-    }
-  }
-  
-  &.full-mode {
-    .vercel-selector-group {
-      display: flex;
-      gap: 12px;
-      margin: 16px 0;
-      
-      &.disabled {
-        opacity: 0.5;
-        pointer-events: none;
-      }
-      
-      .selector-item {
-        flex: 1;
-        padding: 14px 18px;
-        border: 1px solid var(--shadow-border);
-        border-radius: 8px;
-        text-align: center;
-        cursor: pointer;
-        transition: all 0.25s ease;
-        font-size: 14px;
-        font-weight: 500;
-        color: var(--gray-600);
-        background-color: var(--pure-white);
-        box-shadow: var(--shadow-card);
-        
-        &:hover {
-          border-color: var(--gray-400);
-          background-color: var(--gray-50);
-          color: var(--gray-900);
-          transform: translateY(-1px);
-        }
-        
-        &.active {
-          border-color: var(--gray-900);
-          background-color: var(--gray-900);
-          color: var(--pure-white);
-          font-weight: 500;
-        }
-      }
-    }
-    
-    .interval-config {
-      padding: 20px;
-      margin-top: 16px;
-      
-      .config-row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 16px;
-        
-        .interval-label {
-          font-size: 14px;
-          color: var(--gray-600);
-          font-weight: 500;
-        }
-      }
-      
-      .quick-options {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-      }
-    }
-  }
-}
-</style>

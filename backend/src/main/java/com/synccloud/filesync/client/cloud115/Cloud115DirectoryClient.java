@@ -26,11 +26,16 @@ public class Cloud115DirectoryClient {
      * 创建目录
      */
     public String createDirectory(String parentId, String name) throws Exception {
+        return createDirectory(parentId, name, null);
+    }
+
+    /** 指定账号创建目录：multi-account 备份必须在目标账号下建目录，避免写到激活账号。 */
+    public String createDirectory(String parentId, String name, String targetAccountId) throws Exception {
         Map<String, String> data = new HashMap<>();
         data.put("pid", parentId != null ? parentId : "0");
         data.put("file_name", name);
 
-        JsonNode response = baseClient.makeApiRequest("POST", "/open/folder/add", null, data);
+        JsonNode response = baseClient.makeApiRequest("POST", "/open/folder/add", null, data, false, targetAccountId);
 
         if (response != null && response.has("data")) {
             JsonNode dataNode = response.get("data");

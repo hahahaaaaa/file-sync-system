@@ -1,192 +1,216 @@
 <template>
-  <div class="path-selector">
+  <div class="w-full">
     <!-- 单选模式：显示输入框 -->
-    <el-input
+    <div
       v-if="!multiple"
-      :model-value="modelValue"
-      :placeholder="placeholder"
-      :readonly="true"
+      class="flex items-center w-full h-9 pl-3 pr-1 bg-white rounded shadow-border-light cursor-pointer transition-shadow duration-150 hover:shadow-border"
       @click="openBrowser"
-      class="path-input vercel-input"
     >
-      <template #append>
-        <el-button @click="openBrowser" class="vercel-button-secondary">
-          <LucideIcon name="FolderOpen" size="16" />
-        </el-button>
-      </template>
-    </el-input>
-
-    <!-- 多选模式：显示标签列表 -->
-    <div v-else class="multi-path-display vercel-card" @click="openBrowser">
-      <div v-if="selectedPaths.length === 0" class="placeholder">
-        {{ placeholder }}
-      </div>
-      <div v-else class="selected-tags">
-        <el-tag
-          v-for="(path, index) in selectedPaths"
-          :key="index"
-          closable
-          @close.stop="removeCommittedPath(index)"
-          type="primary"
-          effect="light"
-          class="vercel-tag"
-        >
-          {{ getDisplayName(path) }}
-        </el-tag>
-      </div>
-      <el-button class="browse-btn vercel-button-secondary" @click.stop="openBrowser">
-        <LucideIcon name="FolderOpen" size="16" />
-      </el-button>
+      <span
+        class="flex-1 truncate text-sm"
+        :class="modelValue ? 'text-gray-900' : 'text-gray-400'"
+      >
+        {{ modelValue || placeholder }}
+      </span>
+      <GButton size="small" icon="FolderOpen" aria-label="浏览" @click.stop="openBrowser" />
     </div>
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="600px"
-      append-to-body
-      class="vercel-dialog"
+    <!-- 多选模式：显示标签列表 -->
+    <div
+      v-else
+      class="flex items-center gap-3 w-full min-h-[40px] px-3 py-2 bg-white rounded shadow-border-light cursor-pointer transition-shadow duration-150 hover:shadow-border"
+      @click="openBrowser"
     >
-      <div class="dir-browser">
-        <div class="dir-breadcrumb vercel-card">
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item @click="navigateToRoot" style="cursor: pointer">
-              <LucideIcon name="Home" size="14" />
-              {{ rootLabel }}
-            </el-breadcrumb-item>
-            <el-breadcrumb-item
-              v-for="(item, index) in dirPath"
-              :key="item.id || item.path"
-              @click="navigateToDir(item, index)"
-              style="cursor: pointer"
+      <div v-if="selectedPaths.length === 0" class="flex-1 text-sm text-gray-400">
+        {{ placeholder }}
+      </div>
+      <div v-else class="flex-1 flex flex-wrap gap-2">
+        <GTag
+          v-for="(path, index) in selectedPaths"
+          :key="index"
+          type="blue"
+        >
+          {{ getDisplayName(path) }}
+          <button
+            type="button"
+            class="inline-flex items-center justify-center w-4 h-4 -mr-0.5 rounded-pill hover:bg-badge-blue-text/10 transition-colors cursor-pointer"
+            aria-label="移除"
+            @click.stop="removeCommittedPath(index)"
+          >
+            <LucideIcon name="X" :size="12" />
+          </button>
+        </GTag>
+      </div>
+      <GButton size="small" icon="FolderOpen" aria-label="浏览" @click.stop="openBrowser" />
+    </div>
+
+    <GDialog v-model="dialogVisible" :title="dialogTitle" width="600px">
+      <div>
+        <!-- 面包屑 + 刷新 -->
+        <div class="flex items-center justify-between gap-2 px-4 py-3 mb-4 bg-gray-50 rounded-md shadow-border-light">
+          <div class="flex items-center flex-wrap gap-1 min-w-0 text-sm">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
+              @click="navigateToRoot"
             >
-              {{ item.name || item.path }}
-            </el-breadcrumb-item>
-          </el-breadcrumb>
-          <el-button size="small" @click="refresh" :loading="loading" class="vercel-button-ghost">
-            <LucideIcon name="RefreshCw" size="14" />
-          </el-button>
+              <LucideIcon name="Home" :size="14" />
+              {{ rootLabel }}
+            </button>
+            <template v-for="(item, index) in dirPath" :key="item.id || item.path">
+              <span class="text-gray-300">/</span>
+              <button
+                type="button"
+                class="max-w-[160px] truncate text-gray-500 hover:text-gray-900 transition-colors cursor-pointer max-md:max-w-none max-md:whitespace-normal max-md:break-all"
+                @click="navigateToDir(item, index)"
+              >
+                {{ item.name || item.path }}
+              </button>
+            </template>
+          </div>
+          <GButton
+            type="text"
+            size="small"
+            icon="RefreshCw"
+            :loading="loading"
+            aria-label="刷新"
+            @click="refresh"
+          />
         </div>
 
         <!-- 多选模式：添加当前目录到选择 -->
-        <div v-if="multiple && canSelectCurrent" class="add-current-dir">
-          <el-button 
-            type="primary" 
-            plain 
-            size="small" 
-            @click="addCurrentDir"
+        <div v-if="multiple && canSelectCurrent" class="mb-4 px-1">
+          <GButton
+            type="primary"
+            size="small"
+            icon="Plus"
             :disabled="isCurrentDirSelected"
-            class="vercel-button-primary"
+            @click="addCurrentDir"
           >
-            <LucideIcon name="Plus" size="14" />
             {{ isCurrentDirSelected ? '已添加当前目录' : '添加当前目录到选择' }}
-          </el-button>
+          </GButton>
         </div>
 
-        <div class="dir-list vercel-list" v-loading="loading">
+        <!-- 目录列表 -->
+        <div class="relative min-h-[200px] max-h-[300px] overflow-y-auto bg-white rounded-md shadow-border-light">
+          <div
+            v-if="loading"
+            class="absolute inset-0 z-10 flex items-center justify-center bg-white/70"
+          >
+            <GSpin />
+          </div>
           <div
             v-if="canGoBack"
-            class="dir-item go-back"
+            class="flex items-center gap-3 px-4 py-3 cursor-pointer border-b border-gray-100 bg-warning-light/60 hover:bg-warning-light text-gray-600 transition-colors"
             @click="goBack"
           >
-            <LucideIcon name="ArrowLeft" size="16" />
-            <span>{{ backLabel }}</span>
+            <LucideIcon name="ArrowLeft" :size="16" />
+            <span class="text-sm">{{ backLabel }}</span>
           </div>
           <div
             v-for="dir in directories"
             :key="dir.fid || dir.path"
-            class="dir-item"
-            :class="{ 
-              selected: multiple ? isSelected(dir) : selectedId === (dir.fid || dir.path),
-              'multi-selected': multiple && isSelected(dir)
+            class="flex items-center gap-3 px-4 py-3 cursor-pointer border-b border-l-2 border-gray-100 border-l-transparent transition-colors hover:bg-gray-50"
+            :class="{
+              'bg-info-light border-l-link hover:bg-info-light': !multiple && selectedId === (dir.fid || dir.path),
+              'bg-success-light border-l-success hover:bg-success-light': multiple && isSelected(dir)
             }"
             @click="selectDir(dir)"
             @dblclick="enterDir(dir)"
           >
-            <LucideIcon name="FolderOpen" size="18" class="dir-icon" />
-            <span class="dir-name">{{ dir.fn || dir.name || dir.path }}</span>
+            <LucideIcon name="FolderOpen" :size="18" class="shrink-0 text-warning" />
+            <span class="flex-1 truncate text-sm text-gray-900">{{ dir.fn || dir.name || dir.path }}</span>
             <!-- 多选模式：显示勾选图标 -->
-            <LucideIcon 
-              v-if="multiple && isSelected(dir)" 
-              name="Check" 
-              size="16" 
-              class="check-icon" 
+            <LucideIcon
+              v-if="multiple && isSelected(dir)"
+              name="Check"
+              :size="16"
+              class="shrink-0 text-success"
             />
-            <el-button
+            <GButton
               v-if="isMobile"
+              type="text"
               size="small"
-              link
-              type="primary"
+              class="ml-auto"
               @click.stop="enterDir(dir)"
-              style="margin-left: auto"
-              class="vercel-link"
             >
               {{ enterLabel }}
-            </el-button>
+            </GButton>
           </div>
-          <el-empty
+          <GEmpty
             v-if="directories.length === 0 && !loading"
             :description="emptyText"
-            :image-size="60"
           />
         </div>
 
         <!-- 多选模式：显示已选择的目录 -->
-        <div v-if="multiple" class="selected-area vercel-card">
-          <div class="selected-header">
+        <div v-if="multiple" class="mt-4 p-4 bg-gray-50 rounded-md shadow-border-light">
+          <div class="flex items-center justify-between mb-3 text-sm font-medium text-gray-700">
             <span>{{ selectedLabel }} ({{ selectedPaths.length }})</span>
-            <el-link v-if="selectedPaths.length > 0" type="danger" :underline="false" @click="clearSelection" class="vercel-link-danger">
+            <button
+              v-if="selectedPaths.length > 0"
+              type="button"
+              class="text-[13px] text-danger-text hover:text-ship transition-colors cursor-pointer"
+              @click="clearSelection"
+            >
               清空
-            </el-link>
+            </button>
           </div>
-          <div v-if="selectedPaths.length > 0" class="selected-tags-dialog">
-            <el-tag
+          <div v-if="selectedPaths.length > 0" class="flex flex-wrap gap-2">
+            <GTag
               v-for="(path, index) in selectedPaths"
               :key="index"
-              closable
-              @close="removePath(index)"
-              type="primary"
-              effect="light"
-              size="small"
-              class="vercel-tag"
+              type="blue"
             >
               {{ getDisplayName(path) }}
-            </el-tag>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center w-4 h-4 -mr-0.5 rounded-pill hover:bg-badge-blue-text/10 transition-colors cursor-pointer"
+                aria-label="移除"
+                @click="removePath(index)"
+              >
+                <LucideIcon name="X" :size="12" />
+              </button>
+            </GTag>
           </div>
-          <div v-else class="no-selection">请点击目录添加到选择，或使用"添加当前目录"按钮</div>
+          <div v-else class="py-3 text-center text-[13px] text-gray-400">请点击目录添加到选择，或使用"添加当前目录"按钮</div>
         </div>
-        <div v-else class="selected-path" v-if="selectedPath">
+        <div
+          v-else-if="selectedPath"
+          class="mt-4 px-4 py-3 rounded-md bg-info-light text-[13px] font-medium text-link"
+        >
           {{ selectedLabel }}: {{ selectedPath }}
         </div>
       </div>
 
       <template #footer>
-        <el-button @click="dialogVisible = false" class="vercel-button-secondary">{{ cancelText }}</el-button>
-        <el-button
+        <GButton @click="dialogVisible = false">{{ cancelText }}</GButton>
+        <GButton
           v-if="!multiple"
           type="primary"
-          @click="confirmSelection"
           :disabled="!selectedId"
-          class="vercel-button-primary"
+          @click="confirmSelection"
         >
           {{ confirmText }}
-        </el-button>
-        <el-button
+        </GButton>
+        <GButton
           v-else
           type="primary"
           @click="confirmMultipleSelection"
-          class="vercel-button-primary"
         >
           {{ confirmText }} ({{ selectedPaths.length }})
-        </el-button>
+        </GButton>
       </template>
-    </el-dialog>
+    </GDialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ref, computed, watch } from 'vue'
+import { toast } from '@/utils/toast'
 import LucideIcon from '@/components/LucideIcon'
+import { GButton, GDialog, GEmpty, GSpin, GTag } from '@/components/ui'
+import { useIsMobile } from '@/composables/useIsMobile'
 
 const props = defineProps({
   modelValue: {
@@ -258,7 +282,7 @@ const selectedPath = ref('')
 const selectedIds = ref([])
 const selectedPaths = ref([])
 const currentParentId = ref('0')
-const isMobile = ref(false)
+const isMobile = useIsMobile()
 
 // 同步 modelValue 到 selectedPaths，确保外部传入的值能正确显示
 const syncModelValueToSelectedPaths = () => {
@@ -334,16 +358,16 @@ const getCurrentPath = () => {
 
 const openBrowser = () => {
   dialogVisible.value = true
-  
+
   // 同步外部传入的 modelValue 到内部状态
   syncModelValueToSelectedPaths()
-  
+
   if (props.multiple) {
     selectedIds.value = []
   } else {
     selectedId.value = ''
   }
-  
+
   dirPath.value = []
   currentParentId.value = props.accountType === 'OBJECT_STORAGE' ? '' : '0'
   loadDirectories()
@@ -377,8 +401,8 @@ const selectDir = (dir) => {
   const dirId = dir.fid || dir.path
   const pathParts = dirPath.value.map(d => d.name || d.path)
   pathParts.push(dir.fn || dir.name || dir.path)
-  const dirPath_ = props.accountType === 'OBJECT_STORAGE' 
-    ? dirId 
+  const dirPath_ = props.accountType === 'OBJECT_STORAGE'
+    ? dirId
     : '/' + pathParts.join('/')
 
   if (props.multiple) {
@@ -389,7 +413,7 @@ const selectDir = (dir) => {
     } else if (props.max === 0 || selectedPaths.value.length < props.max) {
       selectedPaths.value.push(dirPath_)
     } else {
-      ElMessage.warning(`最多只能选择 ${props.max} 个目录`)
+      toast.warning(`最多只能选择 ${props.max} 个目录`)
     }
   } else {
     // 单选模式
@@ -402,8 +426,8 @@ const isSelected = (dir) => {
   const dirId = dir.fid || dir.path
   const pathParts = dirPath.value.map(d => d.name || d.path)
   pathParts.push(dir.fn || dir.name || dir.path)
-  const dirPath_ = props.accountType === 'OBJECT_STORAGE' 
-    ? dirId 
+  const dirPath_ = props.accountType === 'OBJECT_STORAGE'
+    ? dirId
     : '/' + pathParts.join('/')
   return findSelectedPathIndex(dirPath_, dirId) > -1
 }
@@ -414,7 +438,7 @@ const addCurrentDir = () => {
     if (props.max === 0 || selectedPaths.value.length < props.max) {
       selectedPaths.value.push(currentPath)
     } else {
-      ElMessage.warning(`最多只能选择 ${props.max} 个目录`)
+      toast.warning(`最多只能选择 ${props.max} 个目录`)
     }
   }
 }
@@ -435,12 +459,12 @@ const clearSelection = () => {
 const enterDir = (dir) => {
   dirPath.value.push({ id: dir.fid, name: dir.fn || dir.name || dir.path })
   currentParentId.value = dir.fid
-  
+
   if (!props.multiple) {
     selectedId.value = ''
     selectedPath.value = ''
   }
-  
+
   loadDirectories()
 }
 
@@ -471,7 +495,7 @@ const getDisplayName = (path) => {
 const loadDirectories = async () => {
   loading.value = true
   directories.value = []
-  
+
   try {
     if (props.accountType === 'CLOUD115') {
       await loadCloud115Dirs()
@@ -511,332 +535,4 @@ const loadObjectStorageDirs = async () => {
     directories.value = (res.data || []).filter(item => item.isDir || item.isdir)
   }
 }
-
-onMounted(() => {
-  isMobile.value = window.innerWidth < 768
-  window.addEventListener('resize', () => {
-    isMobile.value = window.innerWidth < 768
-  })
-})
 </script>
-
-<style scoped lang="scss">
-// Vercel Design System Variables
-:root {
-  --gray-50: #fafafa;
-  --gray-100: #f5f5f5;
-  --gray-200: #e5e5e5;
-  --gray-300: #d4d4d4;
-  --gray-400: #a3a3a3;
-  --gray-500: #737373;
-  --gray-600: #525252;
-  --gray-700: #404040;
-  --gray-800: #262626;
-  --gray-900: #171717;
-  --pure-white: #ffffff;
-  --link-blue: #0070f3;
-  --link-blue-hover: #0051a8;
-  --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.03), 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-border: rgba(0, 0, 0, 0.08);
-}
-
-.path-input {
-  :deep(.el-input__wrapper) {
-    cursor: pointer;
-    background-color: var(--pure-white);
-    border: 1px solid var(--shadow-border);
-    border-radius: 6px;
-    box-shadow: none;
-    transition: all 0.2s ease;
-    
-    &:hover {
-      border-color: var(--gray-400);
-    }
-    
-    &.is-focus {
-      border-color: var(--link-blue);
-      box-shadow: 0 0 0 3px rgba(0, 112, 243, 0.1);
-    }
-  }
-  
-  :deep(.el-input__inner) {
-    color: var(--gray-900);
-    font-size: 14px;
-    
-    &::placeholder {
-      color: var(--gray-500);
-    }
-  }
-}
-
-.multi-path-display {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 8px 12px;
-  background: var(--pure-white);
-  border: 1px solid var(--gray-100);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all 0.2s ease;
-
-  &:hover {
-    border-color: var(--gray-300);
-  }
-
-  .placeholder {
-    flex: 1;
-    color: var(--gray-500);
-    font-size: 14px;
-  }
-
-  .selected-tags {
-    flex: 1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .browse-btn {
-    padding: 6px 10px;
-    height: auto;
-  }
-}
-
-.dir-browser {
-  .dir-breadcrumb {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    background: var(--gray-50);
-    border-radius: 8px;
-    margin-bottom: 16px;
-    border: 1px solid var(--shadow-border);
-    box-shadow: var(--shadow-card);
-  }
-
-  .add-current-dir {
-    margin-bottom: 16px;
-    padding: 0 4px;
-  }
-
-  .dir-list {
-    min-height: 200px;
-    max-height: 300px;
-    overflow-y: auto;
-    background: var(--pure-white);
-    border: 1px solid var(--shadow-border);
-    border-radius: 8px;
-    box-shadow: var(--shadow-card);
-  }
-
-  .dir-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    border-bottom: 1px solid var(--gray-100);
-
-    &:hover {
-      background: var(--gray-50);
-    }
-
-    &.selected {
-      background: rgba(0, 112, 243, 0.06);
-      border-left: 3px solid var(--link-blue);
-    }
-
-    &.multi-selected {
-      background: rgba(34, 197, 94, 0.06);
-      border-left: 3px solid #22c55e;
-    }
-
-    &.go-back {
-      color: var(--gray-600);
-      background: #fffbeb;
-
-      &:hover {
-        background: #fef3c7;
-      }
-    }
-
-    .dir-icon {
-      color: #f59e0b;
-      flex-shrink: 0;
-    }
-
-    .dir-name {
-      flex: 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--gray-900);
-      font-size: 14px;
-    }
-
-    .check-icon {
-      color: #22c55e;
-      flex-shrink: 0;
-    }
-  }
-
-  .selected-area {
-    margin-top: 16px;
-    padding: 16px;
-    background: var(--gray-50);
-    border-radius: 8px;
-    border: 1px solid var(--shadow-border);
-    box-shadow: var(--shadow-card);
-
-    .selected-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      font-weight: 500;
-      color: var(--gray-700);
-      font-size: 14px;
-
-      .el-link {
-        font-size: 13px;
-      }
-    }
-
-    .selected-tags-dialog {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .no-selection {
-      color: var(--gray-500);
-      font-size: 13px;
-      text-align: center;
-      padding: 12px 0;
-    }
-  }
-
-  .selected-path {
-    margin-top: 16px;
-    padding: 12px 16px;
-    background: rgba(0, 112, 243, 0.06);
-    border-radius: 8px;
-    font-size: 13px;
-    color: var(--link-blue);
-    font-weight: 500;
-    border: 1px solid rgba(0, 112, 243, 0.12);
-  }
-}
-
-// Vercel Button Styles
-.vercel-button-primary {
-  background-color: var(--link-blue) !important;
-  border-color: var(--link-blue) !important;
-  color: white !important;
-  font-weight: 500 !important;
-  border-radius: 6px !important;
-  padding: 8px 16px !important;
-  transition: all 0.2s ease !important;
-  
-  &:hover:not(:disabled) {
-    background-color: var(--link-blue-hover) !important;
-    border-color: var(--link-blue-hover) !important;
-    transform: translateY(-1px);
-  }
-  
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-}
-
-.vercel-button-secondary {
-  background-color: var(--pure-white) !important;
-  border-color: var(--shadow-border) !important;
-  color: var(--gray-700) !important;
-  font-weight: 500 !important;
-  border-radius: 6px !important;
-  transition: all 0.2s ease !important;
-  
-  &:hover {
-    border-color: var(--gray-400) !important;
-    color: var(--gray-900) !important;
-    background-color: var(--gray-50) !important;
-  }
-}
-
-.vercel-button-ghost {
-  background-color: transparent !important;
-  border-color: transparent !important;
-  color: var(--gray-600) !important;
-  
-  &:hover {
-    background-color: var(--gray-100) !important;
-    color: var(--gray-900) !important;
-  }
-}
-
-// Vercel Tag Styles
-.vercel-tag {
-  border-radius: 6px !important;
-  font-weight: 500 !important;
-  
-  &.el-tag--primary {
-    background-color: rgba(0, 112, 243, 0.08) !important;
-    border-color: rgba(0, 112, 243, 0.2) !important;
-    color: var(--link-blue) !important;
-  }
-}
-
-// Vercel Link Styles
-.vercel-link {
-  color: var(--link-blue) !important;
-  
-  &:hover {
-    color: var(--link-blue-hover) !important;
-  }
-}
-
-.vercel-link-danger {
-  color: #ef4444 !important;
-  
-  &:hover {
-    color: #dc2626 !important;
-  }
-}
-</style>
-
-<style lang="scss">
-// Global Dialog Styles
-.vercel-dialog {
-  .el-dialog {
-    border-radius: 12px;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.15);
-    
-    .el-dialog__header {
-      padding: 20px 24px;
-      border-bottom: 1px solid var(--shadow-border);
-      margin-right: 0;
-      
-      .el-dialog__title {
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--gray-900);
-      }
-    }
-    
-    .el-dialog__body {
-      padding: 20px 24px;
-    }
-    
-    .el-dialog__footer {
-      padding: 16px 24px;
-      border-top: 1px solid var(--shadow-border);
-    }
-  }
-}
-</style>

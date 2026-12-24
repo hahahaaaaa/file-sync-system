@@ -1,185 +1,186 @@
 <template>
-  <div class="page-container system-logs">
-    <!-- Page Header with Hero Style -->
-    <div class="page-header">
-      <div class="header-text">
-        <h1 class="display-hero">系统日志</h1>
-        <span class="body-small">WebSocket 实时日志流</span>
+  <div class="space-y-6 max-md:space-y-3 max-md:flex max-md:flex-col max-md:h-[calc(100dvh-5.5rem)]">
+    <!-- Page Header -->
+    <div class="flex flex-wrap items-center justify-between gap-4 max-md:shrink-0">
+      <div class="max-md:hidden">
+        <h1 class="text-2xl font-semibold tracking-heading text-gray-900">系统日志</h1>
+        <div class="mt-1 text-sm text-gray-500">WebSocket 实时日志流</div>
       </div>
-      
-      <div class="header-actions">
-        <el-select 
-          v-model="selectedLevel" 
-          placeholder="日志级别" 
-          clearable
-          style="width: 120px"
-          @change="handleFilterChange"
-        >
-          <el-option label="全部" :value="null" />
-          <el-option label="INFO" value="INFO" />
-          <el-option label="WARN" value="WARN" />
-          <el-option label="ERROR" value="ERROR" />
-        </el-select>
-        
-        <el-input
-          v-model="searchKeyword"
-          placeholder="搜索日志内容..."
-          clearable
-          style="width: 200px"
-          @input="handleFilterChange"
-        >
-          <template #prefix>
-            <LucideIcon name="Search" size="16" />
-          </template>
-        </el-input>
-        
-        <el-button
-          :type="paused ? 'default' : 'primary'"
-          @click="togglePause"
-        >
-          <LucideIcon :name="paused ? 'Play' : 'Pause'" size="16" />
+
+      <div class="flex flex-wrap items-center gap-2 max-md:grid max-md:w-full max-md:grid-cols-4 max-md:gap-1.5 max-md:[&>button]:px-1 max-md:[&>button>svg]:hidden">
+        <div class="w-full md:w-[120px] max-md:col-span-2">
+          <GSelect
+            v-model="selectedLevel"
+            :options="[
+              { label: '全部', value: null },
+              { label: 'INFO', value: 'INFO' },
+              { label: 'WARN', value: 'WARN' },
+              { label: 'ERROR', value: 'ERROR' }
+            ]"
+            placeholder="日志级别"
+            clearable
+            @change="handleFilterChange"
+          />
+        </div>
+
+        <div class="w-full md:w-[200px] max-md:col-span-2">
+          <GInput
+            v-model="searchKeyword"
+            placeholder="搜索日志内容..."
+            clearable
+            @input="handleFilterChange"
+          />
+        </div>
+
+        <GButton :type="paused ? 'secondary' : 'primary'" :icon="paused ? 'Play' : 'Pause'" @click="togglePause">
           {{ paused ? '恢复接收' : '暂停接收' }}
-        </el-button>
-        
-        <el-button @click="loadLogs" :loading="loading">
-          <LucideIcon name="RefreshCw" size="16" /> 刷新
-        </el-button>
-        
-        <el-button @click="clearLogs" type="info">
-          <LucideIcon name="Trash2" size="16" /> 清空
-        </el-button>
-        
-        <el-button @click="exportLogs" type="success">
-          <LucideIcon name="Download" size="16" /> 导出
-        </el-button>
+        </GButton>
+
+        <GButton icon="RefreshCw" :loading="loading" @click="loadLogs">刷新</GButton>
+
+        <GButton icon="Trash2" @click="clearLogs">清空</GButton>
+
+        <GButton icon="Download" @click="exportLogs">导出</GButton>
       </div>
     </div>
 
     <!-- Stats Grid -->
-    <div class="stats-grid">
-      <div class="stat-card" :class="{ 'stat-card-active': selectedLevel === null }" @click="selectLevel(null)">
-        <div class="stat-icon stat-icon-blue">
+    <div class="grid grid-cols-4 gap-4 max-md:gap-1.5 max-md:shrink-0 max-md:[&>.g-card]:p-1 max-md:[&>.g-card]:justify-center max-md:[&>.g-card]:text-center max-md:[&>.g-card>div:first-child]:hidden max-md:[&_.text-lg]:text-base max-md:[overflow-wrap:anywhere]">
+      <div
+        class="g-card flex cursor-pointer items-center gap-3 p-4 transition-all hover:-translate-y-0.5"
+        :class="{ 'ring-2 ring-link': selectedLevel === null }"
+        @click="selectLevel(null)"
+      >
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-light text-link">
           <LucideIcon name="Activity" size="20" />
         </div>
-        <div class="stat-info">
-          <div class="stat-label">总日志数</div>
-          <div class="stat-value" style="color: var(--link-blue)">{{ stats.total }}</div>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 text-[13px] text-gray-500">总日志数</span>
+          <span class="text-lg font-semibold text-link">{{ stats.total }}</span>
         </div>
       </div>
-      <div class="stat-card" :class="{ 'stat-card-active': selectedLevel === 'INFO' }" @click="selectLevel('INFO')">
-        <div class="stat-icon stat-icon-green">
+      <div
+        class="g-card flex cursor-pointer items-center gap-3 p-4 transition-all hover:-translate-y-0.5"
+        :class="{ 'ring-2 ring-link': selectedLevel === 'INFO' }"
+        @click="selectLevel('INFO')"
+      >
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-success-light text-success-text">
           <LucideIcon name="Info" size="20" />
         </div>
-        <div class="stat-info">
-          <div class="stat-label">INFO</div>
-          <div class="stat-value" style="color: var(--color-success)">{{ stats.info }}</div>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 text-[13px] text-gray-500">INFO</span>
+          <span class="text-lg font-semibold text-success-text">{{ stats.info }}</span>
         </div>
       </div>
-      <div class="stat-card" :class="{ 'stat-card-active': selectedLevel === 'WARN' }" @click="selectLevel('WARN')">
-        <div class="stat-icon stat-icon-orange">
+      <div
+        class="g-card flex cursor-pointer items-center gap-3 p-4 transition-all hover:-translate-y-0.5"
+        :class="{ 'ring-2 ring-link': selectedLevel === 'WARN' }"
+        @click="selectLevel('WARN')"
+      >
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-warning-light text-warning-text">
           <LucideIcon name="AlertTriangle" size="20" />
         </div>
-        <div class="stat-info">
-          <div class="stat-label">WARN</div>
-          <div class="stat-value" style="color: var(--color-warning)">{{ stats.warn }}</div>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 text-[13px] text-gray-500">WARN</span>
+          <span class="text-lg font-semibold text-warning-text">{{ stats.warn }}</span>
         </div>
       </div>
-      <div class="stat-card" :class="{ 'stat-card-active': selectedLevel === 'ERROR' }" @click="selectLevel('ERROR')">
-        <div class="stat-icon stat-icon-red">
+      <div
+        class="g-card flex cursor-pointer items-center gap-3 p-4 transition-all hover:-translate-y-0.5"
+        :class="{ 'ring-2 ring-link': selectedLevel === 'ERROR' }"
+        @click="selectLevel('ERROR')"
+      >
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-danger-light text-danger-text">
           <LucideIcon name="XCircle" size="20" />
         </div>
-        <div class="stat-info">
-          <div class="stat-label">ERROR</div>
-          <div class="stat-value" style="color: var(--color-error)">{{ stats.error }}</div>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 text-[13px] text-gray-500">ERROR</span>
+          <span class="text-lg font-semibold text-danger-text">{{ stats.error }}</span>
         </div>
       </div>
     </div>
 
     <!-- Logs Container Card -->
-    <div class="vercel-card logs-container">
-      <div class="vercel-card-header logs-header">
-        <div class="logs-title">
-          <LucideIcon name="Terminal" size="20" />
-          <span class="card-title" style="font-size: 1rem;">实时日志流</span>
-          <el-tag v-if="desktopClient" type="info" size="small" effect="plain">含客户端日志</el-tag>
-          <el-tag v-if="connected && !paused" type="success" size="small" effect="plain">
-            <LucideIcon name="Activity" size="12" style="margin-right: 4px" />
+    <div class="g-card overflow-hidden max-md:flex max-md:min-h-64 max-md:flex-1 max-md:flex-col">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)] max-md:gap-1 max-md:p-2 max-md:shrink-0">
+        <div class="flex items-center gap-3 max-md:flex-wrap max-md:gap-1">
+          <LucideIcon name="Terminal" size="20" class="text-gray-500" />
+          <span class="text-base font-semibold text-gray-900">实时日志流</span>
+          <GTag v-if="desktopClient">含客户端日志</GTag>
+          <GTag v-if="connected && !paused" type="success">
+            <LucideIcon name="Activity" size="12" />
             已连接
-          </el-tag>
-          <el-tag v-else-if="connected && paused" type="warning" size="small" effect="plain">
-            <LucideIcon name="Pause" size="12" style="margin-right: 4px" />
+          </GTag>
+          <GTag v-else-if="connected && paused" type="warning">
+            <LucideIcon name="Pause" size="12" />
             已暂停
-          </el-tag>
-          <el-tag v-else type="danger" size="small" effect="plain">
-            <LucideIcon name="WifiOff" size="12" style="margin-right: 4px" />
+          </GTag>
+          <GTag v-else type="danger">
+            <LucideIcon name="WifiOff" size="12" />
             未连接
-          </el-tag>
+          </GTag>
         </div>
-        <div class="logs-meta">
-          <span class="meta-item">
+        <div class="flex items-center gap-4">
+          <span class="flex items-center gap-1 text-[13px] text-gray-500">
             <LucideIcon name="Clock" size="14" />
             {{ currentTime }}
           </span>
-          <span class="meta-item">
+          <span class="flex items-center gap-1 text-[13px] text-gray-500">
             <LucideIcon name="List" size="14" />
             {{ filteredLogs.length }} 条
           </span>
         </div>
       </div>
 
-      <div class="logs-wrapper" ref="logsWrapperRef">
-        <div v-if="filteredLogs.length === 0" class="empty-logs">
+      <div ref="logsWrapperRef" class="h-[calc(100dvh-380px)] md:h-[calc(100vh-380px)] max-md:h-auto max-md:min-h-0 max-md:flex-1 overflow-y-auto bg-gray-900 p-4 font-mono text-[13px]">
+        <div v-if="filteredLogs.length === 0" class="flex h-full flex-col items-center justify-center text-gray-500">
           <LucideIcon name="FileText" size="48" />
-          <p>暂无日志</p>
+          <p class="mt-4 text-base">暂无日志</p>
         </div>
-        
-        <div 
+
+        <div
           v-else
-          v-for="(log, index) in filteredLogs" 
+          v-for="(log, index) in filteredLogs"
           :key="log.timestamp + '-' + index"
-          class="log-item"
-          :class="['log-level-' + log.level.toLowerCase(), { 'highlight-new': log._isNew }]"
+          class="log-item grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1.5 border-b border-gray-800 px-3 py-2 max-md:px-0 max-md:[&>div:nth-child(n+3)]:col-span-full md:grid-cols-[120px_60px_100px_150px_1fr] md:gap-3 xl:grid-cols-[140px_70px_120px_200px_1fr]"
+          :class="[{ info: 'text-success', warn: 'text-warning', error: 'text-danger bg-danger/10' }[log.level.toLowerCase()], { 'highlight-new': log._isNew }]"
         >
-          <div class="log-timestamp">
+          <div class="whitespace-nowrap text-[11px] text-gray-500 md:text-xs">
             {{ formatTimestamp(log.timestamp) }}
           </div>
-          <div class="log-level">
-            <el-tag :type="getLevelTagType(log.level)" size="small" effect="plain">
-              {{ log.level }}
-            </el-tag>
+          <div class="whitespace-nowrap">
+            <GTag :type="getLevelTagType(log.level)">{{ log.level }}</GTag>
           </div>
-          <div class="log-thread" :title="log.thread">
-            <LucideIcon name="Cpu" size="12" />
+          <div class="flex items-center gap-1 truncate text-[11px] text-link md:text-xs" :title="log.thread">
+            <LucideIcon name="Cpu" size="12" class="shrink-0" />
             {{ log.thread }}
           </div>
-          <div class="log-logger" :title="log.logger">
-            <LucideIcon name="FileCode" size="12" />
+          <div class="flex items-center gap-1 truncate text-[11px] text-warning md:text-xs" :title="log.logger">
+            <LucideIcon name="FileCode" size="12" class="shrink-0" />
             {{ log.logger }}
           </div>
-          <div class="log-message">
+          <div class="break-all text-gray-300">
             {{ log.message }}
-            <div v-if="log.extra && Object.keys(log.extra).length > 0" class="log-extra">
-              <el-tag 
-                v-for="(value, key) in log.extra" 
+            <div v-if="log.extra && Object.keys(log.extra).length > 0" class="mt-1 flex flex-wrap gap-1">
+              <span
+                v-for="(value, key) in log.extra"
                 :key="key"
-                size="small"
-                effect="plain"
-                class="extra-tag"
+                class="rounded-sm bg-white/10 px-1.5 py-0.5 text-[11px] text-gray-400"
               >
                 {{ key }}={{ value }}
-              </el-tag>
+              </span>
             </div>
           </div>
-          <div v-if="log.stackTrace" class="log-stacktrace">
-            <el-button 
-              type="text" 
-              size="small" 
+          <div v-if="log.stackTrace" class="col-span-full mt-2 rounded-sm border-l-2 border-danger bg-gray-800 p-3">
+            <GButton
+              type="text"
+              size="small"
+              :icon="expandedStack.has(index) ? 'ChevronUp' : 'ChevronDown'"
               @click="toggleStackTrace(index)"
             >
-              <LucideIcon :name="expandedStack.has(index) ? 'ChevronUp' : 'ChevronDown'" size="12" />
               {{ expandedStack.has(index) ? '收起堆栈' : '查看堆栈' }}
-            </el-button>
-            <pre v-show="expandedStack.has(index)">{{ log.stackTrace }}</pre>
+            </GButton>
+            <pre v-show="expandedStack.has(index)" class="mb-0 mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-sm bg-gray-900 p-3 font-mono text-xs text-danger">{{ log.stackTrace }}</pre>
           </div>
         </div>
       </div>
@@ -189,11 +190,13 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, computed } from 'vue'
-import { ElMessage } from 'element-plus'
+import { toast } from '@/utils/toast'
+import { GButton, GInput, GSelect, GTag } from '@/components/ui'
 import { Client } from '@stomp/stompjs'
 import logsApi from '@/api/logs'
 import { getWsBaseUrl, isDesktopClient } from '@/utils/desktopRuntime'
 import LucideIcon from '@/components/LucideIcon'
+import { usePageRefresh } from '@/composables/usePageRefresh'
 
 const logsWrapperRef = ref(null)
 const allLogs = ref([])
@@ -300,7 +303,7 @@ const loadLogs = async () => {
     }
   } catch (error) {
     console.error('加载日志失败', error)
-    ElMessage.error('加载日志失败')
+    toast.error('加载日志失败')
   } finally {
     loading.value = false
   }
@@ -393,7 +396,7 @@ const disconnectWebSocket = () => {
 
 const togglePause = () => {
   paused.value = !paused.value
-  ElMessage.info(paused.value ? '已暂停接收日志' : '已恢复接收日志')
+  toast.info(paused.value ? '已暂停接收日志' : '已恢复接收日志')
 }
 
 // 清空日志
@@ -402,7 +405,7 @@ const clearLogs = () => {
   filteredLogs.value = []
   logKeySet.clear()
   expandedStack.value.clear()
-  ElMessage.success('已清空日志')
+  toast.success('已清空日志')
 }
 
 // 导出日志
@@ -419,7 +422,7 @@ const exportLogs = () => {
   link.download = `system-logs_${new Date().getTime()}.txt`
   link.click()
   URL.revokeObjectURL(url)
-  ElMessage.success('导出成功')
+  toast.success('导出成功')
 }
 
 // 切换堆栈跟踪显示
@@ -442,6 +445,9 @@ const scrollToBottom = () => {
 }
 
 // 定时更新时间
+// 顶栏刷新：重新拉日志
+usePageRefresh(() => loadLogs())
+
 onMounted(() => {
   updateTime()
   timeInterval = setInterval(updateTime, 1000)
@@ -455,247 +461,20 @@ onUnmounted(() => {
 })
 </script>
 
-<style lang="scss" scoped>
-.system-logs {
-  .page-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: var(--space-8);
-    flex-wrap: wrap;
-    gap: var(--space-4);
-    
-    .header-text {
-      .display-hero {
-        margin: 0 0 var(--space-2) 0;
-      }
-    }
-    
-    .header-actions {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
-  }
-  
-  .stat-card {
-    cursor: pointer;
-    transition: all var(--transition-fast);
-    
-    &:hover {
-      transform: translateY(-2px);
-    }
-    
-    &.stat-card-active {
-      box-shadow: 0 0 0 2px var(--link-blue), var(--shadow-card);
-    }
-  }
-  
-  .logs-container {
-    .logs-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: var(--space-3);
-      
-      .logs-title {
-        display: flex;
-        align-items: center;
-        gap: var(--space-3);
-      }
-      
-      .logs-meta {
-        display: flex;
-        gap: var(--space-4);
-        
-        .meta-item {
-          display: flex;
-          align-items: center;
-          gap: var(--space-1);
-          font-size: 0.8125rem;
-          color: var(--gray-500);
-        }
-      }
-    }
-    
-    .logs-wrapper {
-      height: calc(100vh - 380px);
-      overflow-y: auto;
-      background: #1e1e1e;
-      padding: var(--space-4);
-      font-family: var(--font-mono);
-      font-size: 0.8125rem;
-      border-radius: 0 0 var(--radius-md) var(--radius-md);
-      
-      .empty-logs {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        height: 100%;
-        color: var(--gray-500);
-        
-        p {
-          margin-top: var(--space-4);
-          font-size: 1rem;
-        }
-      }
-      
-      .log-item {
-        display: grid;
-        grid-template-columns: 140px 70px 120px 200px 1fr;
-        gap: var(--space-3);
-        padding: var(--space-2) var(--space-3);
-        border-bottom: 1px solid #333;
-        align-items: start;
-        animation: fadeIn 0.3s ease;
-        
-        &.highlight-new {
-          background: rgba(0, 114, 245, 0.15);
-          animation: highlight 2s ease;
-        }
-        
-        &.log-level-info {
-          color: var(--color-success);
-        }
-        
-        &.log-level-warn {
-          color: var(--color-warning);
-        }
-        
-        &.log-level-error {
-          color: var(--color-error);
-          background: rgba(239, 68, 68, 0.1);
-        }
-        
-        .log-timestamp {
-          color: var(--gray-500);
-          font-size: 0.75rem;
-          white-space: nowrap;
-        }
-        
-        .log-level {
-          white-space: nowrap;
-        }
-        
-        .log-thread {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          color: var(--link-blue);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          font-size: 0.75rem;
-        }
-        
-        .log-logger {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          color: var(--color-warning);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          font-size: 0.75rem;
-        }
-        
-        .log-message {
-          color: #d0d0d0;
-          word-break: break-all;
-          
-          .log-extra {
-            margin-top: 4px;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 4px;
-            
-            .extra-tag {
-              font-size: 0.6875rem;
-              background: rgba(255, 255, 255, 0.1);
-              border-color: #555;
-              color: var(--gray-500);
-            }
-          }
-        }
-        
-        .log-stacktrace {
-          grid-column: 1 / -1;
-          margin-top: var(--space-2);
-          padding: var(--space-3);
-          background: #2d2d2d;
-          border-radius: var(--radius-sm);
-          border-left: 3px solid var(--color-error);
-          
-          pre {
-            margin: var(--space-2) 0 0 0;
-            padding: var(--space-3);
-            background: #1a1a1a;
-            border-radius: var(--radius-sm);
-            color: var(--color-error);
-            font-family: var(--font-mono);
-            font-size: 0.75rem;
-            overflow-x: auto;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-          }
-        }
-      }
-    }
-  }
+<style scoped>
+.log-item {
+  animation: log-fade-in 0.3s ease;
 }
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.log-item.highlight-new {
+  background: rgba(0, 114, 245, 0.15);
+  animation: log-highlight 2s ease;
 }
-
-@keyframes highlight {
-  0% {
-    background: rgba(0, 114, 245, 0.3);
-  }
-  100% {
-    background: transparent;
-  }
+@keyframes log-fade-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-
-// 响应式设计
-@media (max-width: 1200px) {
-  .logs-wrapper .log-item {
-    grid-template-columns: 120px 60px 100px 150px 1fr;
-  }
-}
-
-@media (max-width: 768px) {
-  .system-logs {
-    .page-header {
-      flex-direction: column;
-      align-items: flex-start;
-      
-      .header-actions {
-        width: 100%;
-      }
-    }
-  }
-  
-  .logs-wrapper .log-item {
-    grid-template-columns: 1fr;
-    gap: 6px;
-    
-    .log-timestamp,
-    .log-level,
-    .log-thread,
-    .log-logger {
-      font-size: 0.6875rem;
-    }
-  }
+@keyframes log-highlight {
+  0% { background: rgba(0, 114, 245, 0.3); }
+  100% { background: transparent; }
 }
 </style>

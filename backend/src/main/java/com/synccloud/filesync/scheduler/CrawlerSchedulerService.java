@@ -10,6 +10,7 @@ import org.quartz.*;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -25,12 +26,14 @@ public class CrawlerSchedulerService {
     private final CrawlerTaskRepository taskRepository;
     private final CrawlerQueueService queueService;
     private final Scheduler scheduler;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @PostConstruct
     void registerSchedulerContext() {
         try {
             scheduler.getContext().put("crawlerTaskRepository", taskRepository);
             scheduler.getContext().put("crawlerQueueService", queueService);
+            scheduler.getContext().put("crawlerMessaging", messagingTemplate);
         } catch (SchedulerException e) {
             log.warn("注册爬虫任务Scheduler Context失败: {}", e.getMessage());
         }
@@ -133,10 +136,11 @@ public class CrawlerSchedulerService {
                     return;
                 }
                 if (task.getStatus() == CrawlerTask.Status.RUNNING
+                        || task.getStatus() == CrawlerTask.Status.PAUSED
                         || (task.getStatus() == CrawlerTask.Status.PENDING
                         && task.getQueueToken() != null
                         && !task.getQueueToken().isBlank())) {
-                    log.info("爬虫定时任务仍在运行或排队，跳过重复投递: taskId={}, status={}, phase={}",
+                    log.info("爬虫定时任务仍在运行/暂停/排队，跳过重复投递: taskId={}, status={}, phase={}",
                             taskId, task.getStatus(), task.getPhase());
                     return;
                 }
@@ -152,6 +156,8 @@ public class CrawlerSchedulerService {
                 }
                 task.setErrorMessage(null);
                 task.setMessage(null);
+                task.setPauseReason(null);
+                task.setPausedAt(null);
                 task.setCurrentUrl(null);
                 task.setWorkerId(null);
                 task.setStartedAt(null);
@@ -159,6 +165,11 @@ public class CrawlerSchedulerService {
                 task.setQueueToken(UUID.randomUUID().toString());
                 CrawlerTask saved = repo.save(task);
                 queue.enqueue(saved);
+                SimpMessagingTemplate messaging = (SimpMessagingTemplate) context.getScheduler().getContext().get("crawlerMessaging");
+                if (messaging != null) {
+                    messaging.convertAndSend("/topic/crawler-overview", saved);
+                    messaging.convertAndSend("/topic/crawler-progress/" + taskId, saved);
+                }
                 log.info("爬虫定时任务已投递: taskId={}", taskId);
             } catch (Exception e) {
                 log.error("爬虫定时任务执行失败: taskId={}", taskId, e);

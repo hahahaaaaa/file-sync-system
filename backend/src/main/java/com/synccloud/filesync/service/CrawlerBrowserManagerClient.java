@@ -1,9 +1,7 @@
 package com.synccloud.filesync.service;
 
 import com.synccloud.filesync.exception.BusinessException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -20,20 +18,26 @@ import java.util.Map;
 @Slf4j
 @Service
 public class CrawlerBrowserManagerClient {
+    /**
+     * Manager 地址与 token 按当前运行部署写死，不再读取 CRAWLER_CLOAK_MANAGER_* 环境变量。
+     * 与 crawler-worker-go/internal/config/config.go 的 DefaultCloakManagerURL /
+     * DefaultCloakManagerToken 以及 docker-compose.yaml 的 AUTH_TOKEN 保持一致；
+     * 如需启用 Manager 鉴权，必须同时修改这三处，不能只改 .env。
+     */
+    private static final String MANAGER_URL = "http://cloakbrowser-manager:8080";
+    private static final String MANAGER_TOKEN = "";
+
     private final RestTemplate restTemplate;
     private final String managerUrl;
     private final String token;
 
-    public CrawlerBrowserManagerClient(
-            RestTemplateBuilder builder,
-            @Value("${crawler.cloak.manager-url:${CRAWLER_CLOAK_MANAGER_URL:http://cloakbrowser-manager:8080}}") String managerUrl,
-            @Value("${crawler.cloak.manager-token:${CRAWLER_CLOAK_MANAGER_TOKEN:}}") String token) {
+    public CrawlerBrowserManagerClient(RestTemplateBuilder builder) {
         this.restTemplate = builder
                 .connectTimeout(Duration.ofSeconds(3))
                 .readTimeout(Duration.ofSeconds(10))
                 .build();
-        this.managerUrl = managerUrl == null ? "" : managerUrl.strip().replaceAll("/+$", "");
-        this.token = token == null ? "" : token.strip();
+        this.managerUrl = MANAGER_URL;
+        this.token = MANAGER_TOKEN;
     }
 
     public void deleteProfileByName(String profileName) {
@@ -59,7 +63,20 @@ public class CrawlerBrowserManagerClient {
         log.info("已删除CloakBrowser profile: name={}, id={}", profileName, profileId);
     }
 
+    /** 列出 CloakBrowser Manager 里的浏览器 profile（站点设置「浏览器会话」的数据源）。 */
     @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> listProfiles() {
+        try {
+            HttpHeaders headers = headers();
+            ResponseEntity<List> response = restTemplate.exchange(
+                    managerUrl + "/api/profiles", HttpMethod.GET, new HttpEntity<>(headers), List.class);
+            List<Map<String, Object>> body = response.getBody();
+            return body == null ? List.of() : body;
+        } catch (RestClientException e) {
+            throw new BusinessException("读取 CloakBrowser profile 失败: " + e.getMessage());
+        }
+    }
+
     private Map<String, Object> findProfile(String profileName) {
         try {
             ResponseEntity<List> response = restTemplate.exchange(

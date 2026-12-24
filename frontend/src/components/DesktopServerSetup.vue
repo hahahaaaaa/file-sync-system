@@ -1,39 +1,40 @@
 <template>
-  <div class="desktop-setup">
-    <section class="setup-panel">
-      <div class="brand-row">
-        <div class="brand-icon">
-          <LucideIcon name="Cloud" size="24" />
+  <div class="min-h-screen flex items-center justify-center p-6 bg-gray-50">
+    <section class="w-full max-w-[460px] p-8 bg-white rounded-md shadow-card">
+      <div class="flex items-center gap-4 mb-7">
+        <div class="w-11 h-11 flex items-center justify-center shrink-0 text-white bg-gray-900 rounded-md">
+          <LucideIcon name="Cloud" :size="24" />
         </div>
         <div>
-          <h1>连接服务器</h1>
-          <span>云同步 Windows 客户端</span>
+          <h1 class="m-0 mb-1 text-2xl leading-[1.2] font-semibold text-gray-900 tracking-heading">连接服务器</h1>
+          <span class="text-gray-500 text-sm font-medium">云同步 Windows 客户端</span>
         </div>
       </div>
 
-      <el-form label-position="top" class="setup-form" @submit.prevent>
-        <el-form-item label="服务器地址" :error="errorMessage">
-          <el-input
+      <form class="space-y-4" @submit.prevent="save">
+        <div>
+          <label class="g-label">服务器地址</label>
+          <GInput
             v-model.trim="backendUrl"
-            size="large"
             placeholder="http://<server-ip>:8080"
             :disabled="saving"
             @keyup.enter="save"
           />
-        </el-form-item>
-        <el-button type="primary" class="setup-submit" :loading="saving" @click="save">
-          <LucideIcon name="Check" size="18" />
+          <p v-if="errorMessage" class="mt-1.5 text-sm text-danger-text">{{ errorMessage }}</p>
+        </div>
+        <GButton type="primary" class="w-full !h-[42px] max-md:!h-11" :loading="saving" icon="Check" @click="save">
           保存并进入
-        </el-button>
-      </el-form>
+        </GButton>
+      </form>
     </section>
   </div>
 </template>
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { toast } from '@/utils/toast'
 import LucideIcon from '@/components/LucideIcon'
+import { GInput, GButton } from '@/components/ui'
 import { loadDesktopConfig, saveDesktopConfig } from '@/utils/desktopRuntime'
 
 const emit = defineEmits(['configured'])
@@ -74,7 +75,7 @@ const save = async () => {
       backendConfigured: true
     })
     currentConfig.value = saved
-    ElMessage.success('服务器地址已保存')
+    toast.success('服务器地址已保存')
     emit('configured', saved)
   } catch (e) {
     errorMessage.value = e?.message || '保存失败'
@@ -93,73 +94,3 @@ onMounted(async () => {
   }
 })
 </script>
-
-<style lang="scss" scoped>
-.desktop-setup {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
-  background: var(--gray-50);
-}
-
-.setup-panel {
-  width: min(100%, 460px);
-  padding: var(--space-8);
-  background: var(--pure-white);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-card);
-}
-
-.brand-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-bottom: var(--space-7);
-
-  .brand-icon {
-    width: 44px;
-    height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    color: var(--pure-white);
-    background: var(--gray-900);
-    border-radius: var(--radius-md);
-  }
-
-  h1 {
-    margin: 0 0 4px;
-    font-size: 1.5rem;
-    line-height: 1.2;
-    font-weight: 650;
-    color: var(--gray-900);
-    letter-spacing: 0;
-  }
-
-  span {
-    color: var(--gray-500);
-    font-size: 0.875rem;
-    font-weight: 500;
-  }
-}
-
-.setup-form {
-  :deep(.el-form-item__label) {
-    font-weight: 600;
-    color: var(--gray-900);
-  }
-}
-
-.setup-submit {
-  width: 100%;
-  height: 42px;
-  border-radius: var(--radius-sm);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-}
-</style>

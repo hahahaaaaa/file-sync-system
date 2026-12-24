@@ -171,6 +171,30 @@ public interface SyncHistoryRepository extends JpaRepository<SyncHistory, Long> 
                AND (:taskId IS NULL OR e.emby_account_id = :taskId)
                AND (:operationType IS NULL OR :operationType = '' OR e.operation_type = :operationType)
                AND (:status IS NULL OR :status = '' OR e.status = :status)
+
+             UNION ALL
+
+             SELECT
+                n.id as id,
+                n.source as source,
+                n.task_id as syncTaskId,
+                n.operation_type as operationType,
+                COALESCE(n.title, n.chapter_title) as fileName,
+                NULL as localPath,
+                n.source_url as cloudPath,
+                n.word_count as fileSize,
+                n.status as status,
+                n.error_message as errorMessage,
+                n.operation_time as operationTime,
+                NULL as durationMs,
+                n.site_code as provider,
+                NULL as cloudAccountId,
+                n.content_hash as sha1
+             FROM novel_crawl_history n
+             WHERE (:source IS NULL OR :source = '' OR n.source = :source)
+               AND (:taskId IS NULL OR n.task_id = :taskId)
+               AND (:operationType IS NULL OR :operationType = '' OR n.operation_type = :operationType)
+               AND (:status IS NULL OR :status = '' OR n.status = :status)
          ) as unified_history
          ORDER BY operationTime DESC
          """,
@@ -205,6 +229,12 @@ public interface SyncHistoryRepository extends JpaRepository<SyncHistory, Long> 
               AND (:taskId IS NULL OR e.emby_account_id = :taskId)
               AND (:operationType IS NULL OR :operationType = '' OR e.operation_type = :operationType)
               AND (:status IS NULL OR :status = '' OR e.status = :status)
+            UNION ALL
+            SELECT n.id FROM novel_crawl_history n
+            WHERE (:source IS NULL OR :source = '' OR n.source = :source)
+              AND (:taskId IS NULL OR n.task_id = :taskId)
+              AND (:operationType IS NULL OR :operationType = '' OR n.operation_type = :operationType)
+              AND (:status IS NULL OR :status = '' OR n.status = :status)
         ) as total
         """,
         nativeQuery = true)
@@ -324,6 +354,30 @@ public interface SyncHistoryRepository extends JpaRepository<SyncHistory, Long> 
                AND (:taskId IS NULL OR e.emby_account_id = :taskId)
                AND (:operationType IS NULL OR :operationType = '' OR e.operation_type = :operationType)
                AND (:status IS NULL OR :status = '' OR e.status = :status)
+
+             UNION ALL
+
+             SELECT
+                n.id as id,
+                n.source as source,
+                n.task_id as syncTaskId,
+                n.operation_type as operationType,
+                COALESCE(n.title, n.chapter_title) as fileName,
+                NULL as localPath,
+                n.source_url as cloudPath,
+                n.word_count as fileSize,
+                n.status as status,
+                n.error_message as errorMessage,
+                n.operation_time as operationTime,
+                NULL as durationMs,
+                n.site_code as provider,
+                NULL as cloudAccountId,
+                n.content_hash as sha1
+             FROM novel_crawl_history n
+             WHERE (:source IS NULL OR :source = '' OR n.source = :source)
+               AND (:taskId IS NULL OR n.task_id = :taskId)
+               AND (:operationType IS NULL OR :operationType = '' OR n.operation_type = :operationType)
+               AND (:status IS NULL OR :status = '' OR n.status = :status)
          ) as unified_history
          ORDER BY operationTime DESC
          """, nativeQuery = true)
@@ -368,6 +422,14 @@ public interface SyncHistoryRepository extends JpaRepository<SyncHistory, Long> 
             WHERE (:source IS NULL OR :source = '' OR :source = 'EMBY')
               AND (:taskId IS NULL OR e.emby_account_id = :taskId)
               AND (:operationType IS NULL OR :operationType = '' OR e.operation_type = :operationType)
+
+            UNION ALL
+
+            SELECT n.status as status
+            FROM novel_crawl_history n
+            WHERE (:source IS NULL OR :source = '' OR n.source = :source)
+              AND (:taskId IS NULL OR n.task_id = :taskId)
+              AND (:operationType IS NULL OR :operationType = '' OR n.operation_type = :operationType)
          ) as unified_status
          GROUP BY status
          """, nativeQuery = true)

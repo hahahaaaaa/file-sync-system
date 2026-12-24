@@ -22,10 +22,13 @@ public class NovelArticleSummaryDTO {
     private String coverUrl;
     private String status;
     private Long wordCount;
+    private Double pornRate;
     private List<String> tags;
     private NovelChapterSummaryDTO latestChapter;
     private boolean favorite;
     private LocalDateTime favoritedAt;
     private LocalDateTime firstSeenAt;
     private LocalDateTime lastCrawledAt;
+    /** novel / comic；null 视为小说（存量数据）。 */
+    private String contentType;
 }

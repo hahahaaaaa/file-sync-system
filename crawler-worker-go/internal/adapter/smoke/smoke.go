@@ -17,16 +17,12 @@ func New() *Adapter {
 	return &Adapter{}
 }
 
-func (a *Adapter) SiteCode() string {
-	return "smoke"
-}
-
-func (a *Adapter) AllowedDomains() []string {
-	return []string{}
-}
-
-func (a *Adapter) NormalContentSelectors() []string {
-	return []string{"body"}
+func (a *Adapter) Metadata() model.Metadata {
+	return model.Metadata{
+		Code:            "smoke",
+		AllowedDomains:  []string{},
+		NormalSelectors: []string{"body"},
+	}
 }
 
 func (a *Adapter) BuildListURLs(request map[string]any) ([]string, error) {

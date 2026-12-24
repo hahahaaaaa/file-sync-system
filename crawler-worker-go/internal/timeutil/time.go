@@ -89,6 +89,31 @@ func ToNaiveLocalISO(value string) string {
 	return parsed.In(ShanghaiLocation).Format("2006-01-02T15:04:05")
 }
 
+// ParsePixivTime 统一 Pixiv 的三种时间形态，输出 Asia/Shanghai 的 naive local ISO。
+// 有偏移量的按偏移量解析；无偏移量的按 JST（排行榜）解析。
+func ParsePixivTime(value string) string {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return ""
+	}
+	layouts := []string{
+		time.RFC3339,
+		"2006-01-02T15:04:05Z07:00",
+		"2006-01-02T15:04:05",
+		"2006-01-02 15:04",
+	}
+	tokyo := time.FixedZone("Asia/Tokyo", 9*60*60)
+	for _, layout := range layouts {
+		if parsed, err := time.Parse(layout, text); err == nil {
+			return parsed.In(ShanghaiLocation).Format("2006-01-02T15:04:05")
+		}
+		if parsed, err := time.ParseInLocation(layout, text, tokyo); err == nil {
+			return parsed.In(ShanghaiLocation).Format("2006-01-02T15:04:05")
+		}
+	}
+	return ""
+}
+
 func NormalizeRelativeText(text string) string {
 	value := strings.TrimSpace(text)
 	value = strings.Trim(value, "()（）[]【】")

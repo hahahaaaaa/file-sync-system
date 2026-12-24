@@ -1,12 +1,16 @@
 package com.synccloud.filesync.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.synccloud.filesync.dto.NovelExportRequest;
 import com.synccloud.filesync.entity.NovelArticle;
+import com.synccloud.filesync.entity.NovelChapter;
 import com.synccloud.filesync.entity.NovelExportJob;
 import com.synccloud.filesync.exception.BusinessException;
 import com.synccloud.filesync.repository.NovelExportJobRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Jsoup;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,17 +23,22 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class NovelExportService {
     private final NovelExportJobRepository exportJobRepository;
     private final NovelArticleService articleService;
+    private final NovelCoverService coverService;
     private final ObjectMapper crawlerObjectMapper;
+    private final NovelContentRuleService contentRuleService;
 
     @Value("${crawler.export.directory:./data/crawler/exports}")
     private String exportDirectory;
@@ -43,7 +52,7 @@ public class NovelExportService {
                 .articleIds(request.getArticleIds().stream().map(String::valueOf).collect(Collectors.joining(",")))
                 .build());
         try {
-            Path output = writeExport(job.getId(), request.getArticleIds(), format);
+            Path output = writeExport(job.getId(), request.getArticleIds(), format, request.isApplyContentRules());
             job.setFilePath(output.toAbsolutePath().toString());
             job.setStatus(NovelExportJob.Status.SUCCESS);
             job.setFinishedAt(LocalDateTime.now());
@@ -67,7 +76,7 @@ public class NovelExportService {
         return Path.of(job.getFilePath());
     }
 
-    private Path writeExport(Long jobId, List<Long> articleIds, NovelExportJob.Format format) throws Exception {
+    private Path writeExport(Long jobId, List<Long> articleIds, NovelExportJob.Format format, boolean applyContentRules) throws Exception {
         Path outputRoot = Path.of(exportDirectory, String.valueOf(jobId));
         Files.createDirectories(outputRoot);
         List<NovelArticle> articles = articleService.findAllByIds(articleIds);
@@ -75,15 +84,16 @@ public class NovelExportService {
             throw new BusinessException("没有可导出的小说");
         }
 
+        var filters = applyContentRules ? contentRuleService.exportFilters() : null;
         if (format == NovelExportJob.Format.EPUB) {
-            return writeEpub(jobId, articleIds);
+            return writeEpub(outputRoot, articles, filters);
         }
 
         String extension = extensionFor(format);
         if (articles.size() == 1) {
             NovelArticle article = articles.get(0);
             Path output = outputRoot.resolve(safeFileName(article.getTitle()) + "." + extension);
-            Files.writeString(output, renderArticle(article, format), StandardCharsets.UTF_8);
+            Files.writeString(output, renderArticle(article, format, filters), StandardCharsets.UTF_8);
             return output;
         }
 
@@ -93,36 +103,101 @@ public class NovelExportService {
             for (NovelArticle article : articles) {
                 ZipEntry entry = new ZipEntry(uniqueFileName(safeFileName(article.getTitle()), extension, usedFileNames));
                 zip.putNextEntry(entry);
-                zip.write(renderArticle(article, format).getBytes(StandardCharsets.UTF_8));
+                zip.write(renderArticle(article, format, filters).getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }
         }
         return output;
     }
 
-    private String renderArticle(NovelArticle article, NovelExportJob.Format format) throws IOException {
+    private String renderArticle(NovelArticle article, NovelExportJob.Format format,
+                                 Function<String, UnaryOperator<String>> filters) throws IOException {
+        List<NovelChapter> chapters = filters == null ? List.of() : articleService.getChaptersForExport(article.getId());
+        Function<NovelExportJob.Format, String> content = kind -> renderBody(article, chapters, kind, filters);
         return switch (format) {
-            case TXT -> renderTxt(article);
-            case MARKDOWN -> renderMarkdown(article);
-            case HTML -> renderHtml(article);
-            case JSON -> crawlerObjectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(article);
+            case TXT -> renderTxt(article, content.apply(format));
+            case MARKDOWN -> renderMarkdown(article, content.apply(format));
+            case HTML -> {
+                String html = content.apply(format);
+                if (html == null || html.isBlank()) html = "<pre>" + escape(content.apply(NovelExportJob.Format.TXT)) + "</pre>";
+                yield renderHtml(article, html);
+            }
+            case JSON -> {
+                var writer = crawlerObjectMapper.writerWithDefaultPrettyPrinter();
+                if (filters == null) yield writer.writeValueAsString(article);
+                ObjectNode copy = crawlerObjectMapper.valueToTree(article);
+                copy.put("contentText", content.apply(NovelExportJob.Format.TXT));
+                copy.put("contentMarkdown", content.apply(NovelExportJob.Format.MARKDOWN));
+                copy.put("contentHtml", content.apply(NovelExportJob.Format.HTML));
+                yield writer.writeValueAsString(copy);
+            }
             case EPUB -> throw new BusinessException("EPUB 格式请使用 writeEpub 方法");
         };
     }
 
-    private Path writeEpub(Long jobId, List<Long> articleIds) throws Exception {
-        Path outputRoot = Path.of(exportDirectory, String.valueOf(jobId));
-        Files.createDirectories(outputRoot);
-        List<NovelArticle> articles = articleService.findAllByIds(articleIds);
-        if (articles.isEmpty()) {
-            throw new BusinessException("没有可导出的小说");
+    private String renderBody(NovelArticle article, List<NovelChapter> chapters, NovelExportJob.Format kind,
+                              Function<String, UnaryOperator<String>> filters) {
+        if (chapters.isEmpty()) {
+            UnaryOperator<String> filter = filters == null ? UnaryOperator.identity() : filters.apply(article.getSiteCode());
+            return switch (kind) {
+                case TXT -> filter.apply(articleService.readContentText(article));
+                case MARKDOWN -> {
+                    String markdown = articleService.readContentMarkdown(article);
+                    if (markdown == null || markdown.isBlank()) markdown = articleService.readContentText(article);
+                    yield filter.apply(markdown);
+                }
+                case HTML -> filterHtml(articleService.readContentHtml(article), filters == null ? null : filter);
+                default -> throw new IllegalArgumentException(kind.name());
+            };
         }
+        return chapters.stream().map(chapter -> {
+            var filter = chapterFilter(article, chapter, filters);
+            String title = safe(chapter.getTitle());
+            if (kind == NovelExportJob.Format.HTML) {
+                return "<section>" + (title.isBlank() ? "" : "<h2>" + escape(title) + "</h2>")
+                        + exportChapterHtml(chapter, filter) + "</section>";
+            }
+            boolean markdown = kind == NovelExportJob.Format.MARKDOWN;
+            String text = markdown ? chapter.getContentMarkdown() : null;
+            if (text == null || text.isBlank()) text = chapter.getContentText();
+            String heading = title.isBlank() ? "" : (markdown ? "## " : "") + title + "\n\n";
+            return heading + filter.apply(safe(text));
+        }).collect(Collectors.joining("\n\n"));
+    }
 
+    private UnaryOperator<String> chapterFilter(NovelArticle article, NovelChapter chapter,
+                                                Function<String, UnaryOperator<String>> filters) {
+        if (filters == null) return null;
+        String source = chapter.getSourceSite();
+        return filters.apply(source == null || source.isBlank() ? article.getSiteCode() : source);
+    }
+
+    private String filterHtml(String html, UnaryOperator<String> filter) {
+        if (filter == null || html == null || html.isBlank()) return html;
+        var doc = Jsoup.parseBodyFragment(html);
+        doc.outputSettings().prettyPrint(false).syntax(org.jsoup.nodes.Document.OutputSettings.Syntax.xml);
+        boolean changed = false;
+        for (var element : doc.body().getAllElements()) {
+            if (element.closest("script,style,h1,h2,h3,h4,h5,h6") != null) continue;
+            for (var node : element.textNodes()) {
+                String text = node.getWholeText();
+                String result = filter.apply(text);
+                if (!text.equals(result)) {
+                    node.text(result);
+                    changed = true;
+                }
+            }
+        }
+        return changed ? doc.body().html() : html;
+    }
+
+    private Path writeEpub(Path outputRoot, List<NovelArticle> articles,
+                           Function<String, UnaryOperator<String>> filters) throws Exception {
         if (articles.size() == 1) {
             NovelArticle article = articles.get(0);
             Path output = outputRoot.resolve(safeFileName(article.getTitle()) + ".epub");
             try (var os = Files.newOutputStream(output)) {
-                renderSingleEpub(article, os);
+                renderSingleEpub(article, os, filters);
             }
             return output;
         }
@@ -135,29 +210,60 @@ public class NovelExportService {
                 String fileName = uniqueFileName(safeFileName(article.getTitle()), "epub", usedFileNames);
                 ZipEntry entry = new ZipEntry(fileName);
                 zip.putNextEntry(entry);
-                renderSingleEpub(article, zip);
+                renderSingleEpub(article, zip, filters);
                 zip.closeEntry();
             }
         }
         return output;
     }
 
-    private void renderSingleEpub(NovelArticle article, OutputStream output) throws Exception {
-        List<com.synccloud.filesync.entity.NovelChapter> chapters =
-                articleService.getChaptersForExport(article.getId());
+    private void renderSingleEpub(NovelArticle article, OutputStream output, Function<String, UnaryOperator<String>> filters) throws Exception {
+        List<NovelChapter> chapters = articleService.getChaptersForExport(article.getId());
+        if (chapters.isEmpty()) {
+            chapters = List.of(NovelChapter.builder().chapterNo(1).title(article.getTitle())
+                    .contentHtml(articleService.readContentHtml(article))
+                    .contentText(articleService.readContentText(article)).build());
+        }
         List<String> tags = articleService.getTags(article.getId());
         EpubWriter writer = new EpubWriter(output, article.getTitle(),
                 article.getAuthor() != null ? article.getAuthor() : "佚名", tags);
         writer.writeHeader();
-        boolean hasCover = article.getCoverBase64() != null;
-        for (int i = 0; i < chapters.size(); i++) {
-            com.synccloud.filesync.entity.NovelChapter chapter = chapters.get(i);
-            writer.writeChapter(chapter, chapter.getContentHtml(), article, hasCover && i == 0);
+        // 封面 / 正文 HTML 可能已迁移到对象存储：这里按对象 key 取字节、按文本重建 HTML
+        try {
+            coverService.loadCoverForExport(article.getId())
+                    .ifPresent(cover -> writer.setCover(cover.bytes(), cover.contentType()));
+        } catch (Exception e) {
+            log.warn("导出 EPUB 读取封面失败 articleId={}: {}", article.getId(), e.getMessage());
         }
-        writer.finish(chapters, hasCover, article);
+        for (NovelChapter chapter : chapters) {
+            writer.writeChapter(chapter, exportChapterHtml(chapter, chapterFilter(article, chapter, filters)));
+        }
+        writer.finish(chapters, article);
     }
 
-    private String renderTxt(NovelArticle article) {
+    /** content_html 被迁移清空时，用 content_text 重建基础段落，避免 EPUB 章节空白。 */
+    private String exportChapterHtml(NovelChapter chapter, UnaryOperator<String> filter) {
+        String html = chapter.getContentHtml();
+        if (html != null && !html.isBlank()) {
+            return filterHtml(html, filter);
+        }
+        String text = chapter.getContentText();
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        if (filter != null) text = filter.apply(text);
+        StringBuilder builder = new StringBuilder();
+        for (String paragraph : text.split("\\R{2,}")) {
+            String value = paragraph.trim();
+            if (!value.isEmpty()) {
+                builder.append("<p>").append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                        .append("</p>");
+            }
+        }
+        return builder.toString();
+    }
+
+    private String renderTxt(NovelArticle article, String text) {
         return String.join("\n",
                 safe(article.getTitle()),
                 "",
@@ -170,16 +276,12 @@ public class NovelExportService {
                 "简介：",
                 safe(article.getIntro()),
                 "",
-                safe(articleService.readContentText(article)),
+                safe(text),
                 "\n"
         );
     }
 
-    private String renderMarkdown(NovelArticle article) {
-        String markdown = articleService.readContentMarkdown(article);
-        if (markdown == null || markdown.isBlank()) {
-            markdown = articleService.readContentText(article);
-        }
+    private String renderMarkdown(NovelArticle article, String markdown) {
         return String.join("\n",
                 "# " + safe(article.getTitle()),
                 "",
@@ -199,8 +301,7 @@ public class NovelExportService {
         );
     }
 
-    private String renderHtml(NovelArticle article) {
-        String html = articleService.readContentHtml(article);
+    private String renderHtml(NovelArticle article, String html) {
         String body = """
                 <article>
                   <h1>%s</h1>
@@ -219,9 +320,7 @@ public class NovelExportService {
                 escape(String.join(", ", articleService.getTags(article.getId()))),
                 escape(article.getSourceUrl()),
                 escape(article.getIntro()),
-                html == null || html.isBlank()
-                        ? "<pre>" + escape(articleService.readContentText(article)) + "</pre>"
-                        : html
+                html
         );
         return "<!doctype html><html><head><meta charset=\"utf-8\"><title>"
                 + escape(article.getTitle())

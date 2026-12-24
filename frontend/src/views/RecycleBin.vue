@@ -1,168 +1,246 @@
 <template>
-  <div class="page-container recycle-bin">
-    <!-- Page Header with Hero Style -->
-    <div class="page-header">
-      <div class="header-title">
-        <div class="title-icon">
-          <LucideIcon name="Trash2" size="24" />
+  <div class="space-y-6">
+    <!-- Page Header -->
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-4">
+        <div class="w-12 h-12 rounded-md bg-gray-900 text-white flex items-center justify-center shrink-0">
+          <LucideIcon name="Trash2" :size="24" />
         </div>
-        <div class="header-text">
-          <h1 class="display-hero">回收站</h1>
-          <span class="body-small">共 {{ total }} 个文件</span>
+        <div>
+          <h1 class="text-2xl font-semibold tracking-heading text-gray-900">回收站</h1>
+          <p class="text-sm text-gray-500 mt-1">共 {{ total }} 个文件</p>
         </div>
       </div>
 
-      <div class="header-actions">
+      <div class="flex items-center gap-2 flex-wrap max-md:w-full md:justify-end">
         <!-- 账号选择器 -->
-        <el-select
-          v-model="selectedAccountId"
-          placeholder="选择账号"
-          size="default"
-          @change="onAccountChange"
-          :loading="loadingAccounts"
-          class="account-selector"
-        >
-          <template #prefix>
-            <LucideIcon name="User" size="16" />
-          </template>
-          <el-option
-            v-for="acc in accounts"
-            :key="acc.accountId"
-            :label="acc.name || acc.accountId"
-            :value="String(acc.accountId)"
-          >
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-              <span>{{ acc.name || acc.accountId }}</span>
-              <el-tag v-if="acc.active" size="small" type="success" effect="light">默认</el-tag>
-            </div>
-          </el-option>
-        </el-select>
+        <div class="w-40 max-md:w-full">
+          <GSelect
+            v-model="selectedAccountId"
+            placeholder="选择账号"
+            :options="accounts.map(acc => ({ label: (acc.name || acc.accountId) + (acc.active ? '（默认）' : ''), value: String(acc.accountId) }))"
+            @change="handleSelectionChange([]); onAccountChange()"
+          />
+        </div>
 
-        <el-button
+        <GButton
+          v-if="!isMobile"
           type="primary"
+          icon="RotateCcw"
           :disabled="selected.length === 0"
-          @click="handleRevert"
           :loading="reverting"
+          @click="handleRevert"
         >
-          <LucideIcon name="RotateCcw" size="15" style="margin-right:4px" />
           还原选中 ({{ selected.length }})
-        </el-button>
-        <el-button
-          class="btn-danger-light"
+        </GButton>
+        <GButton
+          v-if="!isMobile"
+          type="danger"
+          icon="Trash"
           :disabled="selected.length === 0"
-          @click="handleDeleteSelected"
           :loading="deleting"
+          @click="handleDeleteSelected"
         >
-          <LucideIcon name="Trash" size="15" style="margin-right:4px" />
           删除选中
-        </el-button>
-        <el-button
-          class="btn-danger-light"
+        </GButton>
+        <GButton
+          type="danger"
+          icon="Trash2"
           :loading="deleting"
           @click="handleClearAll"
         >
-          <LucideIcon name="Trash2" size="15" style="margin-right:4px" />
           清空回收站
-        </el-button>
-        <el-button circle @click="fetchList" :loading="loading">
-          <LucideIcon name="RefreshCw" size="16" />
-        </el-button>
+        </GButton>
+        <GButton icon="RefreshCw" :loading="loading" @click="fetchList" />
       </div>
     </div>
 
     <!-- Table Card -->
-    <div class="vercel-card table-card">
-      <el-table
-        v-loading="loading"
-        :data="items"
-        @selection-change="handleSelectionChange"
-        style="width: 100%"
-      >
-        <el-table-column type="selection" width="48" />
+    <div class="g-card overflow-hidden">
+      <div v-if="!isMobile" class="relative min-h-[240px] overflow-x-auto">
+        <table class="w-full border-collapse">
+          <thead>
+            <tr class="bg-gray-50 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+              <th class="w-10 px-3 py-2.5">
+                <GCheckbox
+                  :model-value="items.length > 0 && items.every(r => selected.includes(r))"
+                  :indeterminate="items.some(r => selected.includes(r)) && !items.every(r => selected.includes(r))"
+                  @update:model-value="handleSelectionChange($event ? [...new Set([...selected, ...items])] : selected.filter(r => !items.includes(r)))"
+                />
+              </th>
+              <th class="px-3 py-2.5 text-[11px] uppercase tracking-wider font-semibold text-gray-500 text-left whitespace-nowrap">名称</th>
+              <th class="px-3 py-2.5 text-[11px] uppercase tracking-wider font-semibold text-gray-500 text-center whitespace-nowrap w-20">类型</th>
+              <th class="px-3 py-2.5 text-[11px] uppercase tracking-wider font-semibold text-gray-500 text-right whitespace-nowrap w-[110px]">大小</th>
+              <th class="px-3 py-2.5 text-[11px] uppercase tracking-wider font-semibold text-gray-500 text-left whitespace-nowrap">原目录</th>
+              <th class="px-3 py-2.5 text-[11px] uppercase tracking-wider font-semibold text-gray-500 text-center whitespace-nowrap w-[170px]">删除时间</th>
+              <th class="px-3 py-2.5 text-[11px] uppercase tracking-wider font-semibold text-gray-500 text-center whitespace-nowrap w-[170px]">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!items.length">
+              <td colspan="7">
+                <GEmpty description="暂无数据" />
+              </td>
+            </tr>
+            <tr
+              v-for="row in items"
+              :key="row.id"
+              class="hover:bg-gray-50 transition-colors shadow-[0_1px_0_0_rgba(0,0,0,0.08)]"
+              :class="{ 'bg-gray-50': selected.includes(row) }"
+            >
+              <td class="w-10 px-3 py-2.5">
+                <GCheckbox
+                  :model-value="selected.includes(row)"
+                  @update:model-value="handleSelectionChange($event ? [...selected, row] : selected.filter(r => r !== row))"
+                />
+              </td>
+              <td class="px-3 py-2.5">
+                <div class="flex items-center gap-2 min-w-0">
+                  <div
+                    class="w-7 h-7 rounded-sm flex items-center justify-center shrink-0"
+                    :class="row.type === '2' ? 'bg-info-light text-link' : 'bg-gray-100 text-gray-500'"
+                  >
+                    <LucideIcon :name="row.type === '2' ? 'Folder' : 'FileText'" :size="16" />
+                  </div>
+                  <span class="truncate text-sm font-medium text-gray-900" :title="row.file_name">{{ row.file_name }}</span>
+                  <GTag v-if="row.status === '-1'" type="warning">还原中</GTag>
+                </div>
+              </td>
+              <td class="px-3 py-2.5 text-center">
+                <GTag :type="row.type === '2' ? 'blue' : 'info'">
+                  {{ row.type === '2' ? '目录' : '文件' }}
+                </GTag>
+              </td>
+              <td class="px-3 py-2.5 text-right">
+                <span class="text-[13px] text-gray-500 tabular-nums">{{ formatSize(row.file_size) }}</span>
+              </td>
+              <td class="px-3 py-2.5">
+                <span class="block max-w-[200px] truncate text-[13px] text-gray-500" :title="row.parent_name">{{ row.parent_name || '—' }}</span>
+              </td>
+              <td class="px-3 py-2.5 text-center">
+                <span class="text-[13px] text-gray-500">{{ formatDate(row.dtime) }}</span>
+              </td>
+              <td class="px-3 py-2.5">
+                <div class="flex items-center justify-center gap-1">
+                  <GButton
+                    type="primary"
+                    size="small"
+                    icon="RotateCcw"
+                    :disabled="row.status === '-1'"
+                    @click="handleRevertOne(row)"
+                  >还原</GButton>
+                  <GButton
+                    type="danger"
+                    size="small"
+                    icon="Trash"
+                    @click="handleDeleteOne(row)"
+                  >删除</GButton>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-        <el-table-column label="名称" min-width="220">
-          <template #default="{ row }">
-            <div class="file-name-cell">
-              <div class="file-icon" :class="row.type === '2' ? 'folder' : 'file'">
-                <LucideIcon :name="row.type === '2' ? 'Folder' : 'FileText'" size="16" />
-              </div>
-              <span class="name-text" :title="row.file_name">{{ row.file_name }}</span>
-              <el-tag v-if="row.status === '-1'" size="small" type="warning" style="margin-left:6px">还原中</el-tag>
+        <!-- Loading Overlay -->
+        <div v-if="loading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/70">
+          <GSpin text="加载中..." />
+        </div>
+      </div>
+
+      <!-- 移动端卡片列表：一条记录一屏读完，不横拖 -->
+      <div v-else class="flex flex-col gap-3 p-3">
+        <div v-if="loading" class="flex justify-center py-12"><GSpin text="加载中..." /></div>
+        <template v-else-if="items.length">
+          <div
+            v-for="row in items"
+            :key="row.id"
+            class="rounded-md shadow-border-light bg-white p-3 min-w-0"
+            :class="{ 'ring-1 ring-link': selected.includes(row) }"
+          >
+            <div class="flex min-h-11 items-center gap-2 -ml-2 -mt-2 mb-1">
+              <GCheckbox
+                :model-value="selected.includes(row)"
+                aria-label="选择文件"
+                @update:model-value="handleSelectionChange($event ? [...selected, row] : selected.filter(r => r !== row))"
+              />
+              <span class="min-w-0 break-words text-base font-semibold text-gray-900 tracking-tight16">{{ row.file_name }}</span>
+              <GTag v-if="row.status === '-1'" type="warning" class="shrink-0">还原中</GTag>
             </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="类型" width="80" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.type === '2' ? 'primary' : 'info'">
-              {{ row.type === '2' ? '目录' : '文件' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="大小" width="110" align="right">
-          <template #default="{ row }">
-            <span class="size-text">{{ formatSize(row.file_size) }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="原目录" min-width="160">
-          <template #default="{ row }">
-            <span class="path-text" :title="row.parent_name">{{ row.parent_name || '—' }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="删除时间" width="160" align="center">
-          <template #default="{ row }">
-            <span class="date-text">{{ formatDate(row.dtime) }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="操作" width="150" align="center" fixed="right">
-          <template #default="{ row }">
-            <div class="action-btns">
-              <el-button
-                type="primary"
-                size="small"
-                @click="handleRevertOne(row)"
-                :disabled="row.status === '-1'"
-              >
-                <LucideIcon name="RotateCcw" size="13" style="margin-right:3px" />还原
-              </el-button>
-              <el-button
-                class="btn-danger-light"
-                size="small"
-                @click="handleDeleteOne(row)"
-              >
-                <LucideIcon name="Trash" size="13" style="margin-right:3px" />删除
-              </el-button>
+            <div class="text-sm text-gray-600 flex items-start justify-between gap-2">
+              <span class="text-gray-400 shrink-0">类型</span>
+              <span class="min-w-0 break-words text-right">{{ row.type === '2' ? '目录' : '文件' }}</span>
             </div>
-          </template>
-        </el-table-column>
-      </el-table>
+            <div class="text-sm text-gray-600 flex items-start justify-between gap-2">
+              <span class="text-gray-400 shrink-0">大小</span>
+              <span class="min-w-0 break-words text-right tabular-nums">{{ formatSize(row.file_size) }}</span>
+            </div>
+            <div class="text-sm text-gray-600 flex items-start justify-between gap-2">
+              <span class="text-gray-400 shrink-0">原目录</span>
+              <span class="min-w-0 break-words text-right">{{ row.parent_name || '—' }}</span>
+            </div>
+            <div class="text-sm text-gray-600 flex items-start justify-between gap-2">
+              <span class="text-gray-400 shrink-0">删除时间</span>
+              <span class="min-w-0 break-words text-right">{{ formatDate(row.dtime) }}</span>
+            </div>
+            <div class="mt-2 flex flex-wrap items-center gap-2 pt-2 shadow-[0_-1px_0_0_rgba(0,0,0,0.08)]">
+              <GButton type="primary" size="small" icon="RotateCcw" class="max-md:h-11 max-md:flex-1" :disabled="row.status === '-1'" @click="handleRevertOne(row)">还原</GButton>
+              <GButton type="danger" size="small" icon="Trash" class="max-md:h-11 max-md:flex-1" @click="handleDeleteOne(row)">删除</GButton>
+            </div>
+          </div>
+        </template>
+        <GEmpty v-else description="暂无数据" />
+      </div>
 
       <!-- 分页 -->
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="currentPage"
+      <div class="flex items-center justify-end gap-3 px-5 py-4 shadow-[0_-1px_0_0_rgba(0,0,0,0.08)] max-md:flex-wrap max-md:justify-between max-md:p-3">
+        <div class="w-28">
+          <GSelect
+            v-model="pageSize"
+            size="small"
+            :options="[
+              { label: '20 条/页', value: 20 },
+              { label: '30 条/页', value: 30 },
+              { label: '50 条/页', value: 50 },
+              { label: '100 条/页', value: 100 }
+            ]"
+            @change="handleSelectionChange([]); fetchList()"
+          />
+        </div>
+        <GPagination
+          v-model="currentPage"
           v-model:page-size="pageSize"
-          :page-sizes="[20, 30, 50, 100]"
           :total="total"
-          layout="total, sizes, prev, pager, next"
-          @size-change="fetchList"
-          @current-change="fetchList"
+          layout="total, prev, pager, next"
+          @change="handleSelectionChange([]); fetchList()"
         />
       </div>
     </div>
+
+    <!-- 移动端批量动作条：复用页面现有 handler，不写第二份删除逻辑 -->
+    <GSelectionBar
+      v-model="selected"
+      :count-label="`已选 ${selected.length} 项`"
+      :primary="{ label: `还原选中 (${selected.length})`, command: 'revert', disabled: reverting }"
+      :secondary="{ label: '删除选中', command: 'delete', danger: true, disabled: deleting }"
+      @command="onSelectionCommand"
+      @cancel="handleSelectionChange([])"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { ElMessageBox, ElMessage } from 'element-plus'
+import { toast } from '@/utils/toast'
+import { confirmDialog } from '@/utils/confirm'
+import { GButton, GCheckbox, GEmpty, GPagination, GSelect, GSpin, GTag } from '@/components/ui'
+import GSelectionBar from '@/components/ui/GSelectionBar.vue'
+import { useIsMobile } from '@/composables/useIsMobile'
 import LucideIcon from '@/components/LucideIcon'
 import { recycleBinApi } from '@/api/recycleBin'
 import { authApi } from '@/api/auth'
+import { usePageRefresh } from '@/composables/usePageRefresh'
+
+const isMobile = useIsMobile()
 
 const loading = ref(false)
 const reverting = ref(false)
@@ -190,7 +268,7 @@ const loadAccounts = async () => {
       selectedAccountId.value = String(defaultAcc.accountId)
     }
   } catch (e) {
-    ElMessage.warning('加载账号列表失败')
+    toast.warning('加载账号列表失败')
   } finally {
     loadingAccounts.value = false
   }
@@ -211,10 +289,10 @@ const fetchList = async () => {
       items.value = res.data.items || []
       total.value = Number(res.data.total) || 0
     } else {
-      ElMessage.error(res.message || '获取回收站列表失败')
+      toast.error(res.message || '获取回收站列表失败')
     }
   } catch (e) {
-    ElMessage.error('获取回收站列表失败')
+    toast.error('获取回收站列表失败')
   } finally {
     loading.value = false
   }
@@ -222,6 +300,12 @@ const fetchList = async () => {
 
 const handleSelectionChange = (rows) => {
   selected.value = rows
+}
+
+// GSelectionBar 命令复用页面已有 handler：动作条与按钮只有一套删除/还原逻辑。
+const onSelectionCommand = (command) => {
+  if (command === 'revert') handleRevert()
+  else if (command === 'delete') handleDeleteSelected()
 }
 
 const handleRevertOne = (row) => {
@@ -241,24 +325,23 @@ const doRevert = async (tids, fileNames, filePaths) => {
   try {
     const res = await recycleBinApi.revert(tids, selectedAccountId.value || null, fileNames, filePaths)
     if (res.success) {
-      ElMessage.success('还原成功')
+      toast.success('还原成功')
       fetchList()
     } else {
-      ElMessage.error(res.message || '还原失败')
+      toast.error(res.message || '还原失败')
     }
   } catch (e) {
-    ElMessage.error('还原失败')
+    toast.error('还原失败')
   } finally {
     reverting.value = false
   }
 }
 
 const handleDeleteOne = (row) => {
-  ElMessageBox.confirm(`确定永久删除「${row.file_name}」？此操作不可撤销。`, '删除确认', {
+  confirmDialog(`确定永久删除「${row.file_name}」？此操作不可撤销。`, '删除确认', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning',
-    confirmButtonClass: 'el-button--danger',
   }).then(() => doDelete([row.id], { [row.id]: row.file_name }, { [row.id]: row.parent_name || '' }))
     .catch(() => {})
 }
@@ -268,21 +351,19 @@ const handleDeleteSelected = () => {
   const fileNames = {}
   const filePaths = {}
   selected.value.forEach(r => { fileNames[r.id] = r.file_name; filePaths[r.id] = r.parent_name || '' })
-  ElMessageBox.confirm(`确定永久删除选中的 ${selected.value.length} 个文件？此操作不可撤销。`, '批量删除确认', {
+  confirmDialog(`确定永久删除选中的 ${selected.value.length} 个文件？此操作不可撤销。`, '批量删除确认', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning',
-    confirmButtonClass: 'el-button--danger',
   }).then(() => doDelete(selected.value.map(r => r.id), fileNames, filePaths))
     .catch(() => {})
 }
 
 const handleClearAll = () => {
-  ElMessageBox.confirm('确定清空回收站？所有文件将被永久删除，此操作不可撤销。', '清空回收站', {
+  confirmDialog('确定清空回收站？所有文件将被永久删除，此操作不可撤销。', '清空回收站', {
     confirmButtonText: '清空',
     cancelButtonText: '取消',
-    type: 'error',
-    confirmButtonClass: 'el-button--danger',
+    type: 'warning',
   }).then(() => doDelete([], {}, {}))
     .catch(() => {})
 }
@@ -292,13 +373,13 @@ const doDelete = async (tids, fileNames, filePaths) => {
   try {
     const res = await recycleBinApi.delete(tids, selectedAccountId.value || null, fileNames, filePaths)
     if (res.success) {
-      ElMessage.success(tids.length === 0 ? '回收站已清空' : '删除成功')
+      toast.success(tids.length === 0 ? '回收站已清空' : '删除成功')
       fetchList()
     } else {
-      ElMessage.error(res.message || '删除失败')
+      toast.error(res.message || '删除失败')
     }
   } catch (e) {
-    ElMessage.error('删除失败')
+    toast.error('删除失败')
   } finally {
     deleting.value = false
   }
@@ -322,175 +403,14 @@ const formatDate = (dtime) => {
   return dtime
 }
 
+// 顶栏刷新：账户 + 回收站列表
+usePageRefresh(async () => {
+  await loadAccounts()
+  await fetchList()
+})
+
 onMounted(async () => {
   await loadAccounts()
   await fetchList()
 })
 </script>
-
-<style lang="scss" scoped>
-.recycle-bin {
-  .page-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-4);
-    margin-bottom: var(--space-8);
-
-    .header-title {
-      display: flex;
-      align-items: center;
-      gap: var(--space-4);
-
-      .title-icon {
-        width: 48px;
-        height: 48px;
-        border-radius: var(--radius-md);
-        background: linear-gradient(135deg, #ef4444, #f97316);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--pure-white);
-        flex-shrink: 0;
-        box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
-      }
-
-      .header-text {
-        .display-hero {
-          margin: 0 0 var(--space-1) 0;
-          font-size: 2rem;
-        }
-      }
-    }
-
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      flex-wrap: wrap;
-
-      .account-selector {
-        width: 160px;
-      }
-    }
-  }
-}
-
-.table-card {
-  overflow: hidden;
-  
-  :deep(.el-card__body) {
-    padding: 0;
-  }
-}
-
-.file-name-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-
-  .file-icon {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius-sm);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-
-    &.folder {
-      background: rgba(59, 130, 246, 0.1);
-      color: #3b82f6;
-    }
-
-    &.file {
-      background: rgba(107, 114, 128, 0.1);
-      color: #6b7280;
-    }
-  }
-
-  .name-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--gray-900);
-  }
-}
-
-.size-text {
-  font-size: 0.8125rem;
-  color: var(--gray-500);
-  font-variant-numeric: tabular-nums;
-}
-
-.path-text {
-  font-size: 0.8125rem;
-  color: var(--gray-500);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: block;
-  max-width: 200px;
-}
-
-.date-text {
-  font-size: 0.8125rem;
-  color: var(--gray-500);
-}
-
-.pagination-bar {
-  padding: var(--space-4) var(--space-5);
-  border-top: 1px solid var(--color-border-light);
-  display: flex;
-  justify-content: flex-end;
-}
-
-// Light danger button style (white bg, red text, red bg on hover)
-.btn-danger-light {
-  background: var(--pure-white);
-  border: 1px solid var(--color-error);
-  color: var(--color-error);
-  
-  &:hover {
-    background: var(--color-error);
-    border-color: var(--color-error);
-    color: var(--pure-white);
-  }
-  
-  &:disabled {
-    background: var(--gray-100);
-    border-color: var(--gray-300);
-    color: var(--gray-400);
-  }
-}
-
-.action-btns {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 4px;
-}
-
-.btn-small {
-  padding: 4px 10px;
-  font-size: 0.75rem;
-}
-
-@media (max-width: 768px) {
-  .recycle-bin {
-    .page-header {
-      flex-direction: column;
-      align-items: flex-start;
-
-      .header-actions {
-        width: 100%;
-        justify-content: flex-end;
-      }
-    }
-  }
-}
-</style>

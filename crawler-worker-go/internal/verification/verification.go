@@ -3,6 +3,7 @@ package verification
 import (
 	"context"
 	"errors"
+	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -30,14 +31,46 @@ const (
 	ControlTimeout ControlWaitResult = "timeout"
 )
 
+type ChallengeKind string
+
+const (
+	ChallengeKindTurnstile    ChallengeKind = "turnstile"
+	ChallengeKindCloudflare   ChallengeKind = "cloudflare"
+	ChallengeKindJavaScript   ChallengeKind = "javascript"
+	ChallengeKindCustomButton ChallengeKind = "custom_button"
+	ChallengeKindSlider       ChallengeKind = "slider"
+	ChallengeKindUnknown      ChallengeKind = "unknown"
+)
+
 type AutoOptions struct {
 	MaxAttempts            int
+	AutoWait               time.Duration
 	ControlWait            time.Duration
 	RetryDelay             time.Duration
 	PostClickWait          time.Duration
 	ManualWait             time.Duration
 	ManualBrowserURL       string
+	X11ClickURL            string
+	X11ProfileID           string
+	X11ForceX              float64
+	X11ForceY              float64
+	X11ForceSet            bool
+	X11Only                bool
 	NormalContentSelectors []string
+}
+
+// X11ClickOptions 是 OS 级点击 helper 的调用参数。
+// ForceSet 为 true 时使用写死的 CSS 坐标，跳过 AX 树坐标计算，
+// 用于区分“helper 没点中复选框”和“Cloudflare 风控拒绝”。
+// X11Only 为 true 时只用 xdotool 做 OS 级点击：CDP 点击命中复选框也会被
+// Cloudflare 重新挑战，反而抬高风控分，所以这条路径不允许回退 CDP。
+type X11ClickOptions struct {
+	URL       string
+	ProfileID string
+	ForceX    float64
+	ForceY    float64
+	ForceSet  bool
+	X11Only   bool
 }
 
 func (e *RequiredError) Error() string {
@@ -148,10 +181,11 @@ func PayloadLooksLikeVerification(title string, contentValues ...string) bool {
 
 func DefaultAutoOptions(normalContentSelectors []string) AutoOptions {
 	return AutoOptions{
-		MaxAttempts:            3,
+		MaxAttempts:            10,
+		AutoWait:               30 * time.Second,
 		ControlWait:            12 * time.Second,
-		RetryDelay:             8 * time.Second,
-		PostClickWait:          8 * time.Second,
+		RetryDelay:             2 * time.Second,
+		PostClickWait:          10 * time.Second,
 		ManualWait:             10 * time.Minute,
 		NormalContentSelectors: normalContentSelectors,
 	}
@@ -167,6 +201,36 @@ func VerificationRequired(page playwright.Page, normalContentSelectors []string)
 	visibleControl := HasVisibleChallengeControl(page)
 	html, _ := page.Content()
 	return PageSignalsRequireVerification(title, visibleText, html, normalEvidence, visibleControl), nil
+}
+
+func ClassifyChallenge(page playwright.Page) ChallengeKind {
+	html, _ := page.Content()
+	lowerHTML := strings.ToLower(html)
+	title, _ := page.Title()
+	visibleText, _ := page.InnerText("body", playwright.PageInnerTextOptions{Timeout: playwright.Float(2000)})
+	lowerText := strings.ToLower(title + "\n" + visibleText)
+
+	if strings.Contains(lowerHTML, "geetest") || strings.Contains(lowerHTML, "tcaptcha") ||
+		strings.Contains(visibleText, "滑块") || strings.Contains(lowerText, "slider") {
+		return ChallengeKindSlider
+	}
+	if strings.Contains(lowerHTML, "cf-turnstile-response") ||
+		strings.Contains(lowerHTML, "challenges.cloudflare.com") ||
+		strings.Contains(lowerHTML, "cf-turnstile") {
+		return ChallengeKindTurnstile
+	}
+	if strings.Contains(lowerHTML, "challenge-platform") || strings.Contains(lowerHTML, "cf-chl") {
+		return ChallengeKindCloudflare
+	}
+	if HasVisibleVerificationClickTarget(page) {
+		return ChallengeKindCustomButton
+	}
+	for _, marker := range titleMarkers {
+		if strings.Contains(lowerText, marker) {
+			return ChallengeKindJavaScript
+		}
+	}
+	return ChallengeKindUnknown
 }
 
 func VerificationCleared(ctx context.Context, page playwright.Page, checks int, interval time.Duration, normalContentSelectors []string) (bool, error) {
@@ -206,28 +270,87 @@ func AssertNotVerificationPage(page playwright.Page, url string, normalContentSe
 }
 
 func AttemptAutoVerification(ctx context.Context, page playwright.Page, options AutoOptions) (bool, error) {
-	attempts := max(1, options.MaxAttempts)
-	for attempt := 1; attempt <= attempts; attempt++ {
-		cleared, err := VerificationCleared(ctx, page, 2, 750*time.Millisecond, options.NormalContentSelectors)
-		if err != nil || cleared {
-			return cleared, err
-		}
-		controlResult, err := WaitForVerificationControl(ctx, page, options.ControlWait, options.NormalContentSelectors)
-		if err != nil {
+	kind := ClassifyChallenge(page)
+	log.Printf("verification auto attempt start kind=%s", kind)
+	if kind == ChallengeKindSlider {
+		log.Printf("verification slider/captcha detected; skip automatic click")
+		return false, nil
+	}
+
+	autoWait := options.AutoWait
+	if autoWait <= 0 {
+		autoWait = 30 * time.Second
+	}
+	cleared, err := waitForClearanceTolerant(ctx, page, autoWait, 3*time.Second, options.NormalContentSelectors)
+	if err != nil {
+		if IsTargetClosedError(err) || ctx.Err() != nil {
 			return false, err
 		}
-		if controlResult == ControlCleared {
+	}
+	if cleared {
+		log.Printf("verification cleared without click kind=%s", kind)
+		return true, nil
+	}
+	log.Printf("verification still required after %s; trying click fallback kind=%s", autoWait, kind)
+
+	attempts := max(1, options.MaxAttempts)
+	x11 := X11ClickOptions{
+		URL:       options.X11ClickURL,
+		ProfileID: options.X11ProfileID,
+		ForceX:    options.X11ForceX,
+		ForceY:    options.X11ForceY,
+		ForceSet:  options.X11ForceSet,
+		X11Only:   options.X11Only,
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
+		clicked, err := AttemptAutoVerificationOnce(ctx, page, options.PostClickWait, options.NormalContentSelectors, x11)
+		if err != nil {
+			if IsTargetClosedError(err) || ctx.Err() != nil {
+				return false, err
+			}
+		}
+		if clicked {
+			log.Printf("verification cleared after click attempt=%d kind=%s", attempt, kind)
 			return true, nil
 		}
-		clicked, err := AttemptAutoVerificationOnce(ctx, page, options.PostClickWait, options.NormalContentSelectors)
-		if err != nil || clicked {
-			return clicked, err
+		log.Printf("verification click attempt %d/%d did not clear challenge kind=%s", attempt, attempts, kind)
+		if attempt >= attempts {
+			break
 		}
-		if attempt < attempts {
-			cleared, err = WaitForVerificationClearance(ctx, page, options.RetryDelay, 500*time.Millisecond, options.NormalContentSelectors)
-			if err != nil || cleared {
-				return cleared, err
+
+		// 保持同一页面重试；Cloudflare 首次点击后可能短暂进入验证，刷新会重置状态。
+		if err := sleepContext(ctx, options.RetryDelay); err != nil {
+			return false, err
+		}
+		cleared, err = waitForClearanceTolerant(ctx, page, 2*time.Second, time.Second, options.NormalContentSelectors)
+		if err != nil {
+			if IsTargetClosedError(err) || ctx.Err() != nil {
+				return false, err
 			}
+		}
+		if cleared {
+			log.Printf("verification cleared after retry attempt=%d kind=%s", attempt, kind)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func waitForClearanceTolerant(ctx context.Context, page playwright.Page, timeout, interval time.Duration, normalContentSelectors []string) (bool, error) {
+	deadline := time.Now().Add(maxDuration(0, timeout))
+	for !time.Now().After(deadline) {
+		cleared, err := VerificationCleared(ctx, page, 2, 750*time.Millisecond, normalContentSelectors)
+		if err == nil && cleared {
+			return true, nil
+		}
+		if err != nil {
+			if IsTargetClosedError(err) || ctx.Err() != nil {
+				return false, err
+			}
+			// 页面跳转/刷新期间 Title/Content 可能短暂报错，继续等待下一次检测。
+		}
+		if err := sleepContext(ctx, interval); err != nil {
+			return false, err
 		}
 	}
 	return false, nil
@@ -286,7 +409,50 @@ func WaitForVerificationClearance(ctx context.Context, page playwright.Page, tim
 	return VerificationCleared(ctx, page, 2, 750*time.Millisecond, normalContentSelectors)
 }
 
-func AttemptAutoVerificationOnce(ctx context.Context, page playwright.Page, postClickWait time.Duration, normalContentSelectors []string) (bool, error) {
+func AttemptAutoVerificationOnce(ctx context.Context, page playwright.Page, postClickWait time.Duration, normalContentSelectors []string, x11 X11ClickOptions) (bool, error) {
+	// 先把目标页签到前台：X11 点击作用于“当前可见窗口”，后台标签会点不到。
+	if err := page.BringToFront(); err != nil {
+		log.Printf("verification bring page to front failed: %v", err)
+	} else if err := sleepContext(ctx, 300*time.Millisecond); err != nil {
+		return false, err
+	}
+
+	// 顺序：先 OS/X11 真实点击（更可信），再 CDP 点击。
+	// OS 点击的坐标仍然由 CDP 穿透 shadow DOM 定位，保证点在复选框上。
+	// X11Only 模式下只走 OS 点击：CDP 点击即使命中复选框也会被重新挑战。
+	if solved := tryTurnstileOSClick(ctx, page, x11, normalContentSelectors); solved {
+		log.Printf("verification turnstile solved via os click")
+		return true, nil
+	} else if strings.TrimSpace(x11.URL) != "" {
+		if x11.X11Only {
+			log.Printf("verification turnstile os click did not solve; x11-only mode, skip cdp click")
+			return false, nil
+		}
+		log.Printf("verification turnstile os click did not solve; fallback to cdp click")
+	} else if x11.X11Only {
+		log.Printf("verification x11-only mode but CRAWLER_X11_CLICK_URL is empty; skip cdp click")
+		return false, nil
+	}
+
+	if found, solved, err := tryTurnstileCDPClick(ctx, page, normalContentSelectors); err != nil {
+		log.Printf("verification turnstile cdp click failed: %v", err)
+	} else if solved {
+		log.Printf("verification turnstile solved via cdp click")
+		return true, nil
+	} else if found {
+		log.Printf("verification turnstile cdp click did not solve; skip selector clicks")
+		return false, nil
+	}
+
+	clicked, err := clickTurnstileCheckbox(ctx, page, x11)
+	if err != nil {
+		log.Printf("verification turnstile coordinate click failed: %v", err)
+	}
+	if clicked {
+		log.Printf("verification turnstile checkbox clicked via accessibility tree")
+		return waitForClearanceTolerant(ctx, page, postClickWait, time.Second, normalContentSelectors)
+	}
+
 	for _, selector := range verificationClickSelectors {
 		locator := page.Locator(selector).First()
 		if !locatorVisible(locator, 2000) {
@@ -296,10 +462,7 @@ func AttemptAutoVerificationOnce(ctx context.Context, page playwright.Page, post
 		if err := locator.Click(); err != nil {
 			continue
 		}
-		if err := sleepContext(ctx, postClickWait); err != nil {
-			return false, err
-		}
-		cleared, err := VerificationCleared(ctx, page, 2, 750*time.Millisecond, normalContentSelectors)
+		cleared, err := waitForClearanceTolerant(ctx, page, postClickWait, time.Second, normalContentSelectors)
 		if err != nil || cleared {
 			return cleared, err
 		}

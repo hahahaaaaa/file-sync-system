@@ -564,3 +564,770 @@ func selectionIDs(selection *goquery.Selection) []string {
 	})
 	return ids
 }
+
+func TestCleanThreadTitleStripsSiteSuffix(t *testing.T) {
+	adapter := New()
+	cases := map[string]string{
+		"【绿手套】71 资本魔术 - 文学作者区 -  SiS001! Board  - [第一会所 关闭注册] ": "【绿手套】71 资本魔术",
+		"【绿手套】71 资本魔术 - SiS001! Board":                          "【绿手套】71 资本魔术",
+		"【绿手套】71 资本魔术 - [第一会所 关闭注册]":                            "【绿手套】71 资本魔术",
+		"【绿手套】71 资本魔术":                                          "【绿手套】71 资本魔术",
+	}
+	for raw, want := range cases {
+		if got := adapter.CleanThreadTitle(raw); got != want {
+			t.Fatalf("clean %q => %q, want %q", raw, got, want)
+		}
+	}
+
+	parsed := adapter.ParseSeriesChapterTitle("【绿手套】71 资本魔术 - 文学作者区 -  SiS001! Board  - [第一会所 关闭注册] ")
+	if parsed == nil || parsed.SeriesTitle != "绿手套" || parsed.ChapterNo != 71 || parsed.ChapterTitle != "71 资本魔术" {
+		t.Fatalf("unexpected parsed title: %#v", parsed)
+	}
+}
+
+func TestNormalizeForumContentTextRemovesAuthorMetadataBlock(t *testing.T) {
+	adapter := New()
+	raw := `
+作者：moobuu
+2026/10/15 发表于：sis001
+是否首发：是
+AI辅助：5%
+字数：11,314
+71资本魔术
+初冬的江洲港，海风冰凉，滨海空地上却是一派热火朝天。
+
+彩旗招展，大型挖掘机披红挂彩，整齐排开。
+`
+	text := adapter.NormalizeForumContentText(raw)
+	for _, forbidden := range []string{"发表于", "是否首发", "AI辅助", "字数", "作者："} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("unexpected metadata %q in %q", forbidden, text)
+		}
+	}
+	paragraphs := strings.Split(text, "\n\n")
+	if len(paragraphs) != 3 {
+		t.Fatalf("unexpected paragraphs: %#v", paragraphs)
+	}
+	if paragraphs[0] != "71资本魔术" {
+		t.Fatalf("expected bare chapter heading as its own paragraph, got %q", paragraphs[0])
+	}
+	if !strings.HasPrefix(paragraphs[1], "初冬的江洲港") {
+		t.Fatalf("expected body to start after heading, got %q", paragraphs[1])
+	}
+}
+
+func TestBuildSingleArticlePersistsSingleChapterAndStripsHeading(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("侯兆霖走上讲台，掌声雷动，这是江洲港最重要的一天。", 60)
+	rawHTML := `<html><body>
+	  <h1>[其他作者] 【绿手套】71 资本魔术</h1>
+	  <div class="authi"><a href="space-uid-1.html">moobuu</a></div>
+	  <div id="postmessage_100">2026/10/15 发表于：sis001<br>是否首发：是<br>AI辅助：5%<br>字数：11,314<br>71资本魔术<br>` + body + `</div>
+	</body></html>`
+	ref := model.DetailRef{
+		SiteCode: SiteCode, SourceID: "12573216",
+		SourceURL: "https://sis001.com/forum/thread-12573216-1-1.html",
+		ForumID:   "322", ForumName: "文学作者区",
+	}
+	articles, err := adapter.ParseSingleDetailHTML(ref, rawHTML, []string{ref.SourceURL})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(articles) != 1 {
+		t.Fatalf("unexpected articles: %d", len(articles))
+	}
+	article := articles[0]
+	if article.Title != "绿手套" || article.Author != "moobuu" {
+		t.Fatalf("unexpected identity: %#v", article)
+	}
+	if len(article.Chapters) != 1 {
+		t.Fatalf("expected one chapter for single-chapter thread, got %#v", article.Chapters)
+	}
+	chapter := article.Chapters[0]
+	if chapter.ChapterNo != 71 || chapter.Title != "71 资本魔术" || chapter.SourceID != "12573216_ch1" {
+		t.Fatalf("unexpected chapter: %#v", chapter)
+	}
+	if strings.Contains(article.ContentText, "发表于") || strings.HasPrefix(article.ContentText, "71资本魔术") {
+		t.Fatalf("content still starts with metadata/heading: %q", article.ContentText[:120])
+	}
+	if !strings.HasPrefix(article.ContentText, "侯兆霖走上讲台") {
+		t.Fatalf("unexpected content start: %q", article.ContentText[:120])
+	}
+	if strings.Contains(article.ContentHTML, "<br>") || strings.Contains(article.ContentHTML, "<br/>") {
+		t.Fatalf("content html keeps hard line breaks: %q", article.ContentHTML[:160])
+	}
+	if !strings.HasPrefix(article.ContentHTML, "<p>") {
+		t.Fatalf("content html should be paragraph based: %q", article.ContentHTML[:160])
+	}
+}
+
+func TestPickBodyNodesKeepsOnlyThreadAuthorPosts(t *testing.T) {
+	adapter := New()
+	longText := strings.Repeat("这是正文内容。", 260)
+	page := `
+	<html><body>
+	  <table><tr>
+	    <td class="postauthor"><a href="space-uid-1.html">楼主</a></td>
+	    <td><div id="postmessage_1">` + longText + `</div></td>
+	  </tr></table>
+	  <table><tr>
+	    <td class="postauthor"><a href="space-uid-2.html">读者甲</a></td>
+	    <td><div id="postmessage_2">` + longText + `</div></td>
+	  </tr></table>
+	  <table><tr>
+	    <td class="postauthor"><a href="space-uid-2.html">读者甲</a></td>
+	    <td><div id="postmessage_3">短评论</div></td>
+	  </tr></table>
+	</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	selected := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "楼主", true)
+	if ids := selectionIDs(selected); strings.Join(ids, ",") != "postmessage_1" {
+		t.Fatalf("long reply from other user should be filtered, got %#v", ids)
+	}
+	// 没有任何楼主长帖时退回原行为，避免整栋楼都是别人代发章节时抓空。
+	fallback := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "不存在的人", true)
+	if ids := selectionIDs(fallback); strings.Join(ids, ",") != "postmessage_1,postmessage_2" {
+		t.Fatalf("unexpected fallback selection: %#v", ids)
+	}
+}
+
+func TestExtractDetailPagePartsPrefersKnownThreadAuthor(t *testing.T) {
+	adapter := New()
+	longText := strings.Repeat("这是楼主正文。", 260)
+	otherText := strings.Repeat("这是读者长评。", 260)
+	page := `
+	<html><head><title>【书名】第1章 - 文学作者区 - SiS001! Board</title></head><body>
+	  <h1>[其他作者] 【书名】第1章</h1>
+	  <table><tr>
+	    <td class="postauthor"><a href="space-uid-9.html">读者甲</a></td>
+	    <td><div id="postmessage_1">沙发，先占个位。</div></td>
+	  </tr></table>
+	  <table><tr>
+	    <td class="postauthor"><a href="space-uid-1.html">楼主</a></td>
+	    <td><div id="postmessage_2">` + longText + `</div></td>
+	  </tr></table>
+	  <table><tr>
+	    <td class="postauthor"><a href="space-uid-9.html">读者甲</a></td>
+	    <td><div id="postmessage_3">` + otherText + `</div></td>
+	  </tr></table>
+	</body></html>`
+
+	_, _, parts, err := adapter.ExtractDetailPageParts(page, "楼主")
+	if err != nil {
+		t.Fatalf("extract parts: %v", err)
+	}
+	if len(parts) != 1 {
+		t.Fatalf("expected only thread author's post, got %d", len(parts))
+	}
+	if !strings.Contains(parts[0], "这是楼主正文") {
+		t.Fatalf("unexpected selected post: %.80s", parts[0])
+	}
+	if strings.Contains(parts[0], "这是读者长评") {
+		t.Fatalf("reader's long reply leaked into content")
+	}
+}
+
+func TestDetailRefFromURLKeepsAuthorID(t *testing.T) {
+	adapter := New()
+	ref := adapter.DetailRefFromURL("https://sis001.com/forum/viewthread.php?tid=9655445&extra=&authorid=12343552&page=5")
+	if ref.SourceID != "9655445" {
+		t.Fatalf("unexpected source id: %#v", ref)
+	}
+	if ref.SourceURL != "https://sis001.com/forum/viewthread.php?tid=9655445&authorid=12343552&page=1" {
+		t.Fatalf("authorid view lost: %q", ref.SourceURL)
+	}
+	if authorID := adapter.ExtractAuthorID(ref.SourceURL); authorID != "12343552" {
+		t.Fatalf("unexpected author id: %q", authorID)
+	}
+	plain := adapter.DetailRefFromURL("https://sis001.com/forum/thread-9655445-1-1.html")
+	if plain.SourceURL != "https://sis001.com/forum/thread-9655445-1-1.html" {
+		t.Fatalf("unexpected plain ref: %q", plain.SourceURL)
+	}
+}
+
+func TestNextThreadPageURLKeepsAuthorID(t *testing.T) {
+	adapter := New()
+	html := `<html><body><a class="nxt" href="viewthread.php?tid=9655445&amp;authorid=12343552&amp;page=2">下一页</a></body></html>`
+	next, err := adapter.NextThreadPageURL(html,
+		"https://sis001.com/forum/viewthread.php?tid=9655445&authorid=12343552&page=1", "9655445")
+	if err != nil {
+		t.Fatalf("next thread page: %v", err)
+	}
+	if next != "https://sis001.com/forum/viewthread.php?tid=9655445&authorid=12343552&page=2" {
+		t.Fatalf("authorid view lost on pagination: %q", next)
+	}
+}
+
+func TestNodeAuthorHandlesPostWrapperTemplate(t *testing.T) {
+	adapter := New()
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(`
+		<div id="post_101">
+		  <table>
+		    <tr>
+		      <td class="postauthor"><a href="space-uid-7.html">果冻</a></td>
+		      <td class="postcontent"><div id="postmessage_101">正文</div></td>
+		    </tr>
+		  </table>
+		</div>
+	`))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	if got := adapter.NodeAuthor(doc.Find("#postmessage_101").First()); got != "果冻" {
+		t.Fatalf("unexpected node author: %q", got)
+	}
+}
+
+func TestSplitContentByChapterIgnoresNumberedSentences(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("这是正文内容。", 40)
+	text := "第一章 开始\n\n" + body +
+		"\n\n40、41......48、49、50!只见两边屁股已经被抽打的通红,没有一块" +
+		"\n\n视频一:还是刚才的角度,只不过这时候妻已经整理好裙子,手包还是放在双腿" +
+		"\n\n第二章 继续\n\n" + body
+	chapters := adapter.SplitContentByChapter(text)
+	if len(chapters) != 2 {
+		t.Fatalf("expected 2 chapters, got %d: %#v", len(chapters), chapterTitles(chapters))
+	}
+}
+
+func TestSplitContentByChapterSkipsSectionMarkerFromTocRules(t *testing.T) {
+	adapter := New()
+	request := map[string]any{
+		"_rule_loader": func(_ context.Context, ruleType string) ([]map[string]any, error) {
+			if ruleType == "toc" {
+				return []map[string]any{{
+					"enable": true,
+					"name":   "目录",
+					"rule":   `^(?:序章|正文(?!完|结)|第[0-9零一二两三四五六七八九十百千万]{1,6}[章]).{0,30}$`,
+				}}, nil
+			}
+			return nil, nil
+		},
+	}
+	if err := adapter.RefreshRules(context.Background(), request); err != nil {
+		t.Fatalf("refresh rules: %v", err)
+	}
+	body := strings.Repeat("这是正文内容。", 40)
+	text := "第一章 开始\n\n正文:\n\n" + body + "\n\n第二章 继续\n\n" + body
+	chapters := adapter.SplitContentByChapter(text)
+	if len(chapters) != 2 {
+		t.Fatalf("section marker should not split chapters, got %d: %#v", len(chapters), chapterTitles(chapters))
+	}
+	for _, chapter := range chapters {
+		if strings.HasPrefix(chapter.Title, "正文") {
+			t.Fatalf("section marker became a chapter title: %#v", chapterTitles(chapters))
+		}
+	}
+}
+
+func chapterTitles(chapters []SplitChapter) []string {
+	titles := make([]string, 0, len(chapters))
+	for _, chapter := range chapters {
+		titles = append(titles, chapter.Title)
+	}
+	return titles
+}
+
+func TestSplitContentByChapterKeepsSingleThreadChapter(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("这是正文内容。", 40)
+	text := "第七十九章 杨柳的小窝\n\n" + body + "\n\n(第七十九章完,请期待第八十章《卖处和奶妈》。)"
+	if chapters := adapter.SplitContentByChapter(text); len(chapters) != 0 {
+		t.Fatalf("single chapter thread should not split, got %#v", chapterTitles(chapters))
+	}
+}
+
+func TestSplitContentByChapterFallsBackToNumberedHeadings(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("这是正文内容。", 40)
+	text := "1. 开始\n\n" + body + "\n\n2. 继续\n\n" + body
+	chapters := adapter.SplitContentByChapter(text)
+	if len(chapters) != 2 {
+		t.Fatalf("expected numbered headings to split, got %#v", chapterTitles(chapters))
+	}
+}
+
+func TestSplitContentByChapterSupportsPrefixedHeadings(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("这是正文内容。", 40)
+	text := "初入第一章：冒险开始\n\n" + body +
+		"\n\n初入第三章：收复小拉达\n\n" + body +
+		"\n\n奴隶路第十二章：男奴凯西\n\n" + body
+	chapters := adapter.SplitContentByChapter(text)
+	if len(chapters) != 3 {
+		t.Fatalf("expected 3 chapters, got %d: %#v", len(chapters), chapterTitles(chapters))
+	}
+	wantNo := []int{1, 3, 12}
+	for i, want := range wantNo {
+		if chapters[i].SourceChapterNo != want {
+			t.Fatalf("chapter %d sourceNo=%d, want %d (%#v)", i, chapters[i].SourceChapterNo, want, chapterTitles(chapters))
+		}
+	}
+}
+
+func TestArticleTitleFromThreadTitleIgnoresChapterRangeBracket(t *testing.T) {
+	adapter := New()
+	cases := map[string]string{
+		"[转帖最全] 【重生之红色纨绔】【1--450】作者：白沙烟": "重生之红色纨绔",
+		"【重生之红色纨绔】【1-450】":               "重生之红色纨绔",
+		"【重生之红色纨绔】（1～450）":               "重生之红色纨绔",
+		"【重生之红色纨绔】【1--450全】":             "重生之红色纨绔",
+	}
+	for input, want := range cases {
+		if got := adapter.ArticleTitleFromThreadTitle(input); got != want {
+			t.Fatalf("title %q => %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestCleanChapterTitleAndPlausibleLine(t *testing.T) {
+	adapter := New()
+	if got := adapter.CleanChapterTitle("奴隶路第十五章：月见山文 /双方斗心"); got != "奴隶路第十五章：月见山" {
+		t.Fatalf("author suffix not stripped: %q", got)
+	}
+	if got := adapter.CleanChapterTitle("第180章你想不负责？"); got != "第180章你想不负责？" {
+		t.Fatalf("question mark title changed: %q", got)
+	}
+	if adapter.IsPlausibleChapterLine("四、五个小球从网眼中爆炸,几股轻烟让女诸葛根本只从躲避。") {
+		t.Fatal("body sentence should not be a chapter line")
+	}
+	if adapter.IsPlausibleChapterLine("==========================================") {
+		t.Fatal("divider should not be a chapter line")
+	}
+	if !adapter.IsPlausibleChapterLine("第180章你想不负责？") {
+		t.Fatal("normal chapter line rejected")
+	}
+}
+
+func TestSplitContentByChapterIgnoresBodySentencesWithNumbers(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("这是正文内容。", 40)
+	text := "第一章 开始\n\n" + body +
+		"\n\n四、五个小球从网眼中爆炸,几股轻烟让女诸葛根本只从躲避。" +
+		"\n\n第二章 继续\n\n" + body
+	chapters := adapter.SplitContentByChapter(text)
+	if len(chapters) != 2 {
+		t.Fatalf("expected 2 chapters, got %d: %#v", len(chapters), chapterTitles(chapters))
+	}
+}
+
+func TestWeakArticleTitleDetection(t *testing.T) {
+	adapter := New()
+	for _, weak := range []string{"1-300", "1--450", "12月13日更新至完本", "更新至15章", "2026年10月1日"} {
+		if !adapter.IsWeakArticleTitle(weak) {
+			t.Fatalf("expected weak title: %q", weak)
+		}
+	}
+	for _, strong := range []string{"重生之红色纨绔", "狙击妈妈", "《官路风流》色改版"} {
+		if adapter.IsWeakArticleTitle(strong) {
+			t.Fatalf("unexpected weak title: %q", strong)
+		}
+	}
+	if got := adapter.TitleFromContent("重生之红色纨绔\n\n这是正文。"); got != "重生之红色纨绔" {
+		t.Fatalf("unexpected derived title: %q", got)
+	}
+	if got := adapter.TitleFromContent("这是正文内容。这是正文内容。"); got != "" {
+		t.Fatalf("should not derive title from body: %q", got)
+	}
+}
+
+func firstRunesForTest(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) > limit {
+		runes = runes[:limit]
+	}
+	return string(runes)
+}
+
+func TestExtractDetailRefsHomePageKeepsNormalTopics(t *testing.T) {
+	adapter := New()
+	rawHTML := `<html><body>
+	<table summary="forum_322" id="forum_322">
+	  <thead class="separation"><tr><td></td><td></td><td colspan="4"><font color="Green"><b>推荐主题</b></font></td></tr></thead>
+	  <tbody id="stickthread_12570001"><tr>
+	    <td class="folder"></td><td class="icon"></td>
+	    <td class="subject"><span id="thread_12570001"><a href="thread-12570001-1-1.html">【推荐书】第1章</a></span></td>
+	    <td class="author"><cite><a href="space-uid-1.html">作者A</a></cite><em>2026-10-1 10:00</em></td>
+	    <td class="lastpost"><em><a href="redirect.php?tid=12570001">2026-10-2 11:00</a></em></td>
+	  </tr></tbody>
+	  <thead class="separation"><tr><td></td><td></td><td colspan="4"><font color="Green"><b>版块主题</b></font></td></tr></thead>
+	  <tbody id="normalthread_12570002"><tr>
+	    <td class="folder"></td><td class="icon"></td>
+	    <td class="subject"><span id="thread_12570002"><a href="thread-12570002-1-1.html">【普通书】第2章</a></span></td>
+	    <td class="author"><cite><a href="space-uid-2.html">作者B</a></cite><em>2026-10-1 12:00</em></td>
+	    <td class="lastpost"><em><a href="redirect.php?tid=12570002">2026-10-3 09:00</a></em></td>
+	  </tr></tbody>
+	</table>
+	</body></html>`
+	refs, err := adapter.ExtractDetailRefs(rawHTML, "https://sis001.com/forum/forum-322-1.html", map[string]any{"scope": map[string]any{"filters": map[string]any{}}})
+	if err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	if len(refs) != 2 || refs[0].SourceID != "12570001" || refs[1].SourceID != "12570002" {
+		t.Fatalf("unexpected refs: %#v", refs)
+	}
+}
+
+func TestPaginationSurvivesMalformedHref(t *testing.T) {
+	adapter := New()
+	page := `<html><body>
+	  <a href="misc.php?x=1&#10;">bad link</a>
+	  <a href="thread-1-2-1.html">2</a>
+	  <a class="nxt" href="thread-1-3-1.html">下一页</a>
+	</body></html>`
+	next, err := adapter.NextThreadPageURL(page, "https://sis001.com/forum/thread-1-1-1.html", "1")
+	if err != nil {
+		t.Fatalf("next page: %v", err)
+	}
+	if next != "https://sis001.com/forum/thread-1-2-1.html" && next != "https://sis001.com/forum/thread-1-3-1.html" {
+		t.Fatalf("unexpected next url: %q", next)
+	}
+	if tid, pageNo := adapter.ExtractThreadPageParts("http://[::1]:namedport/x"); tid != "" || pageNo != 0 {
+		t.Fatalf("unexpected parts: %q %d", tid, pageNo)
+	}
+	if adapter.IsThreadURL("http://[::1]:namedport/%zz") {
+		t.Fatal("malformed url should not be a thread url")
+	}
+}
+
+// storyFloorText 生成一段“像正文”的楼层文本：多段、够长、不含回复用语。
+func storyFloorText(paragraphs, times int) string {
+	paragraph := strings.Repeat("这是正文内容。", times)
+	parts := make([]string, 0, paragraphs)
+	for i := 0; i < paragraphs; i++ {
+		parts = append(parts, paragraph)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func postTableHTML(uid, author, content string) string {
+	return `<table><tr><td class="postauthor"><a href="space-uid-` + uid + `.html">` + author + `</a></td>` +
+		`<td><div id="postmessage_` + uid + `">` + content + `</div></td></tr></table>`
+}
+
+// 书名前缀式章节行（thread-9264278）：标题不以「第」开头，靠书名 + 第N章 识别。
+func TestNormalizeForumContentTextKeepsBookTitlePrefixedHeading(t *testing.T) {
+	adapter := New()
+	text := adapter.NormalizeForumContentText(`我的姐姐是美女-I正第001章-~小无赖~正
+　　父母都离开了人世，这个世界上，又多了一对相依为命的姐弟。`)
+	if !strings.Contains(text, "第001章-~小无赖~正\n\n父母都离开了人世") {
+		t.Fatalf("prefixed heading should stay its own paragraph: %q", text)
+	}
+}
+
+func TestSplitContentByChapterHandlesBookTitlePrefixedHeadings(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("这是正文内容。", 40)
+	text := "我的姐姐是美女-I正第001章-~小无赖~正\n\n" + body +
+		"\n\n我的姐姐是美女-I正第002章-~美丽~正\n\n" + body +
+		"\n\n我的姐姐是美女-I正第010章-~一日夫妻百日恩?~正\n\n" + body
+	chapters := adapter.SplitContentByChapter(text)
+	if len(chapters) != 3 {
+		t.Fatalf("expected 3 chapters, got %d: %#v", len(chapters), chapterTitles(chapters))
+	}
+	wantNo := []int{1, 2, 10}
+	for i, want := range wantNo {
+		if chapters[i].SourceChapterNo != want {
+			t.Fatalf("chapter %d sourceNo=%d, want %d (%#v)", i, chapters[i].SourceChapterNo, want, chapterTitles(chapters))
+		}
+	}
+}
+
+// 整条链路：标题被软换行合并后也要能切章（thread-9264278 的 324 万字 → 4 章）。
+func TestBuildChaptersFromContentSplitsPrefixedHeadingsAfterNormalize(t *testing.T) {
+	adapter := New()
+	body := strings.Repeat("这是正文内容。", 40)
+	raw := "我的姐姐是美女-I正第001章-~小无赖~正\n　　父母都离开了人世。" +
+		"\n\n" + body +
+		"\n\n我的姐姐是美女-I正第002章-~美丽~正\n　　我想说，如果你是个男生。" +
+		"\n\n" + body
+	contentText := adapter.NormalizeForumContentText(raw)
+	built, _ := adapter.BuildChaptersFromContent(model.DetailRef{SiteCode: SiteCode, SourceID: "9264278", SourceURL: "https://sis001.com/forum/thread-9264278-1-1.html"},
+		"我的姐姐是美女", "很Q的电鱼", contentText)
+	if len(built) != 2 {
+		t.Fatalf("expected 2 chapters, got %d: %#v", len(built), chapterTitlesOf(built))
+	}
+}
+
+// 楼主只发开头、后续章节由别的会员分楼接力：整页没有楼主楼层时不再整页丢弃。
+func TestPickBodyNodesKeepsRelayFloorsWhenThreadAuthorMissing(t *testing.T) {
+	adapter := New()
+	story := storyFloorText(10, 120)
+	page := `<html><body>` +
+		postTableHTML("2", "接力者", story) +
+		postTableHTML("3", "接力者二", story) +
+		`</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	selected := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "楼主", false)
+	if ids := selectionIDs(selected); strings.Join(ids, ",") != "postmessage_2,postmessage_3" {
+		t.Fatalf("relay floors should be kept, got %#v", ids)
+	}
+}
+
+// 短楼层只要带章节行，也算接力正文（thread-11518015 的 34k 字楼层就是这样）。
+func TestPickBodyNodesKeepsRelayFloorWithChapterHeading(t *testing.T) {
+	adapter := New()
+	floor := "第94章：李强的复仇\n\n" + strings.Repeat("这是正文内容。", 200)
+	page := `<html><body>` + postTableHTML("2", "接力者", floor) + `</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	selected := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "楼主", false)
+	if ids := selectionIDs(selected); strings.Join(ids, ",") != "postmessage_2" {
+		t.Fatalf("floor with chapter heading should be kept, got %#v", ids)
+	}
+}
+
+// 纯评论页仍然整页丢弃：够 1000 字但没有章节行、段落又少。
+func TestPickBodyNodesDropsCommentOnlyPage(t *testing.T) {
+	adapter := New()
+	comment := strings.Repeat("感谢分享，写得太好了。", 120)
+	page := `<html><body>` + postTableHTML("2", "读者甲", comment) + `</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	selected := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "楼主", false)
+	if ids := selectionIDs(selected); len(ids) != 0 {
+		t.Fatalf("comment page should be dropped, got %#v", ids)
+	}
+}
+
+// 本页有楼主楼层，但接力正文体量明显更大时，一起收进来（thread-764646 第 1 页）。
+func TestPickBodyNodesAppendsRelayFloorsWhenTheyDominate(t *testing.T) {
+	adapter := New()
+	owned := storyFloorText(6, 60)
+	relay := storyFloorText(10, 120)
+	page := `<html><body>` +
+		postTableHTML("1", "楼主", owned) +
+		postTableHTML("2", "接力者", relay) +
+		postTableHTML("3", "接力者二", relay) +
+		postTableHTML("4", "接力者三", relay) +
+		`</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	selected := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "楼主", false)
+	want := "postmessage_1,postmessage_2,postmessage_3,postmessage_4"
+	if ids := selectionIDs(selected); strings.Join(ids, ",") != want {
+		t.Fatalf("relay floors should be appended in order, got %#v", ids)
+	}
+}
+
+// 楼主楼层足够多时，页里的长评论不能混进正文。
+func TestPickBodyNodesIgnoresCommentsWhenThreadAuthorFloorsAreEnough(t *testing.T) {
+	adapter := New()
+	owned := storyFloorText(10, 120)
+	comment := strings.Repeat("这话说得不错。", 1500) // 够长但只有 1 段
+	page := `<html><body>` +
+		postTableHTML("1", "楼主", owned) +
+		postTableHTML("2", "读者甲", comment) +
+		`</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	selected := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "楼主", false)
+	if ids := selectionIDs(selected); strings.Join(ids, ",") != "postmessage_1" {
+		t.Fatalf("long comment should not join the article, got %#v", ids)
+	}
+}
+
+// 端到端：ExtractDetailPageParts 在“楼主开头 + 别人接力”的页上要收齐两边。
+func TestExtractDetailPagePartsKeepsRelayChapterFloors(t *testing.T) {
+	adapter := New()
+	intro := "白玫瑰一之核弹风波第一集：接受任务\n\n" + strings.Repeat("这是楼主开头。", 300)
+	relay := storyFloorText(10, 120)
+	page := `<html><head><title>【白玫瑰】作者：不详 - 长篇收藏区 - SiS001! Board</title></head><body>` +
+		postTableHTML("1", "楼主", intro) +
+		postTableHTML("2", "接力者", relay) +
+		postTableHTML("3", "接力者二", relay) +
+		postTableHTML("4", "接力者三", relay) +
+		`</body></html>`
+
+	_, _, parts, err := adapter.ExtractDetailPageParts(page, "楼主")
+	if err != nil {
+		t.Fatalf("extract parts: %v", err)
+	}
+	if len(parts) != 4 {
+		t.Fatalf("expected thread author floor plus relay floors, got %d", len(parts))
+	}
+	if !strings.Contains(parts[0], "这是楼主开头") || !strings.Contains(parts[1], "这是正文内容") {
+		t.Fatalf("unexpected selected floors: %.60s / %.60s", parts[0], parts[1])
+	}
+}
+
+// 章节标题以书名开头时剥掉书名（thread-9264278 的 `我的姐姐是美女-I正第001章-~小无赖~正`）。
+func TestStripBookTitlePrefix(t *testing.T) {
+	adapter := New()
+	cases := []struct {
+		title    string
+		book     string
+		expected string
+	}{
+		{"我的姐姐是美女-I正第001章-~小无赖~正", "我的姐姐是美女", "第001章-~小无赖~正"},
+		{"奴隶路第十五章：月见山", "奴隶路", "第十五章：月见山"},
+		{"某书第三章", "某书", "第三章"},
+		{"第3章 与书名无关", "某书", "第3章 与书名无关"},
+		{"某书：番外篇", "某书", "某书：番外篇"},                          // 书名后面不是章号，不剥
+		{"我的姐姐是美女，第三章讲的是这个", "我的姐姐是美女", "我的姐姐是美女，第三章讲的是这个"}, // 句读后才是章号，是正文
+	}
+	for _, c := range cases {
+		if got := adapter.StripBookTitlePrefix(c.title, c.book); got != c.expected {
+			t.Errorf("StripBookTitlePrefix(%q, %q) = %q, want %q", c.title, c.book, got, c.expected)
+		}
+	}
+}
+
+// 抓取链路：带书名前缀的章节行切出来的章名不再重复书名。
+func TestBuildChaptersFromContentStripsBookTitlePrefix(t *testing.T) {
+	adapter := New()
+	ref := model.DetailRef{SiteCode: SiteCode, SourceID: "9264278", SourceURL: "https://sis001.com/forum/thread-9264278-1-1.html"}
+	body := strings.Repeat("这是正文内容。", 40)
+	content := "我的姐姐是美女-I正第001章-~小无赖~正\n\n" + body +
+		"\n\n我的姐姐是美女-I正第002章-~美丽~正\n\n" + body + "第二章独有的一句。"
+	chapters, _ := adapter.BuildChaptersFromContent(ref, "【我的姐姐是美女】（1-3部+外篇）作者：天下第二", "很Q的电鱼", content)
+	if len(chapters) != 2 {
+		t.Fatalf("expected 2 chapters, got %d: %v", len(chapters), chapterTitlesOf(chapters))
+	}
+	want := []string{"第001章-~小无赖~正", "第002章-~美丽~正"}
+	for index, expected := range want {
+		if chapters[index].Title != expected {
+			t.Errorf("第 %d 章标题 = %q, want %q", index+1, chapters[index].Title, expected)
+		}
+		if strings.HasPrefix(chapters[index].Title, "我的姐姐是美女") {
+			t.Errorf("章名仍带书名前缀: %q", chapters[index].Title)
+		}
+	}
+}
+
+// 批量重爬：filters.startUrls 在一个任务里展开成多条 ref，不逐条抓列表页。
+func TestBuildListURLsExpandsBatchThreadURLs(t *testing.T) {
+	adapter := New()
+	request := map[string]any{
+		"taskType": "CRAWL_DETAIL",
+		"scope": map[string]any{
+			"startUrl": "https://sis001.com/forum/index.php",
+			"filters": map[string]any{"startUrls": []any{
+				"https://sis001.com/forum/thread-11518015-1-1.html",
+				"https://sis001.com/forum/thread-764646-1-1.html",
+				"https://sis001.com/forum/thread-11518015-1-1.html",
+				"not-a-thread",
+			}},
+		},
+	}
+	urls, err := adapter.BuildListURLs(request)
+	if err != nil {
+		t.Fatalf("build list urls: %v", err)
+	}
+	if len(urls) != 1 || urls[0] != batchListURL {
+		t.Fatalf("batch task should return the sentinel url, got %#v", urls)
+	}
+	refs, err := adapter.DiscoverDetails(context.Background(), nil, urls[0], request)
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if len(refs) != 2 || refs[0].SourceID != "11518015" || refs[1].SourceID != "764646" {
+		t.Fatalf("unexpected batch refs: %#v", refs)
+	}
+}
+
+// 重爬/批量刷新没有列表页，版块信息要从帖子页面包屑里补回来，否则保存时会被清空。
+func TestParseSingleDetailHTMLFillsForumFromPage(t *testing.T) {
+	adapter := New()
+	page := `<html><body>
+	  <div class="bm"><a href="forum-334-1.html">长篇收藏区</a> &gt; <a href="thread-1-1-1.html">标题</a></div>
+	  <h1 id="thread_subject">【书名】第1章</h1>
+	  <div id="postmessage_1">` + strings.Repeat("这是正文内容。", 200) + `</div>
+	</body></html>`
+	ref := model.DetailRef{SiteCode: SiteCode, SourceID: "1", SourceURL: "https://sis001.com/forum/thread-1-1-1.html"}
+	articles, err := adapter.ParseSingleDetailHTML(ref, page, nil)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(articles) != 1 {
+		t.Fatalf("expected one article, got %d", len(articles))
+	}
+	if articles[0].ForumID != "334" || articles[0].ForumName != "长篇收藏区" || articles[0].Category != "长篇收藏区" {
+		t.Fatalf("forum not restored: %#v", articles[0])
+	}
+}
+
+// 站点偶尔返回「只有 1 个楼层的旧缓存页」，要能识别并重试出完整页面。
+func TestFetchDetailWithRetrySkipsStalePage(t *testing.T) {
+	stale := `<div id="postmessage_1">a</div>`
+	full := `<div id="postmessage_1">a</div><div id="postmessage_2">b</div><div id="postmessage_3">c</div>`
+	calls := 0
+	body, err := (&Adapter{}).fetchDetailWithRetry("https://sis001.com/forum/thread-1-1-1.html", func(target string) (string, error) {
+		calls++
+		if calls == 1 {
+			return stale, nil
+		}
+		if !strings.Contains(target, "_=") {
+			t.Errorf("retry should bust cache: %s", target)
+		}
+		return full, nil
+	})
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if body != full || calls != 2 {
+		t.Fatalf("expected full page on second attempt, calls=%d body=%q", calls, body)
+	}
+}
+
+func TestFetchDetailWithRetryKeepsBestWhenAlwaysStale(t *testing.T) {
+	stale := `<div id="postmessage_1">a</div>`
+	calls := 0
+	body, err := (&Adapter{}).fetchDetailWithRetry("https://sis001.com/forum/thread-1-1-1.html", func(string) (string, error) {
+		calls++
+		return stale, nil
+	})
+	if err != nil || body != stale || calls != detailFetchAttempts {
+		t.Fatalf("expected best-effort result, calls=%d err=%v", calls, err)
+	}
+}
+
+func TestCountThreadPostsDedupesNestedIDs(t *testing.T) {
+	page := `<div id="postmessage_11"></div><div id="postmessage_11"></div><div id="postmessage_22"></div>`
+	if got := countThreadPosts(page); got != 2 {
+		t.Fatalf("expected 2 posts, got %d", got)
+	}
+}
+
+// 多人合集帖：楼主自己也有很长的楼层（如 thread-10042417 楼主 1 层 7 万字），
+// 其他作者接力写的章节同样要收，不能因为楼主楼层够多就短路。
+func TestPickBodyNodesAppendsRelayEvenWhenThreadAuthorFloorIsLong(t *testing.T) {
+	adapter := New()
+	ownedFloor := storyFloorText(10, 120)
+	relayFloor := storyFloorText(10, 120)
+	page := `<html><body>` +
+		postTableHTML("1", "楼主", ownedFloor) +
+		postTableHTML("2", "楼主", ownedFloor) +
+		postTableHTML("3", "楼主", ownedFloor) +
+		postTableHTML("4", "甲", relayFloor) +
+		postTableHTML("5", "乙", relayFloor) +
+		postTableHTML("6", "丙", relayFloor) +
+		postTableHTML("7", "丁", relayFloor) +
+		postTableHTML("8", "戊", relayFloor) +
+		postTableHTML("9", "己", relayFloor) +
+		postTableHTML("10", "庚", relayFloor) +
+		`</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse doc: %v", err)
+	}
+	selected := adapter.PickBodyNodes(doc.Selection, doc.Find("div[id^='postmessage_']"), "楼主", false)
+	if ids := selectionIDs(selected); len(ids) != 10 {
+		t.Fatalf("expected thread author + relay floors, got %d: %#v", len(ids), ids)
+	}
+}

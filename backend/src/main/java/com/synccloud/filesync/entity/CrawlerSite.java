@@ -30,6 +30,7 @@ public class CrawlerSite {
     @Column(nullable = false, length = 255)
     private String baseUrl;
 
+    /** worker 注册表 key：uaa / sis001 / pixiv / 新类型。 */
     @Column(nullable = false, length = 128)
     private String adapter;
 
@@ -37,8 +38,37 @@ public class CrawlerSite {
     @Builder.Default
     private Boolean enabled = true;
 
-    @Column(columnDefinition = "TEXT")
-    private String selectorConfigJson;
+    /** 站点参数 JSON（列名沿用 selector_config_json，语义为 options）。 */
+    @Column(name = "selector_config_json", columnDefinition = "TEXT")
+    private String options;
+
+    /** 站点默认 CloakBrowser profile；空表示 {code}-main。 */
+    @Column(name = "profile_id", length = 128)
+    private String profileId;
+
+    /** 站点默认代理；为空时回退到 crawler_proxy.site_scope 兼容逻辑。 */
+    @Column(name = "proxy_id")
+    private Long proxyId;
+
+    /** 跨站排重优先级，数值越小越优先（默认 100）。 */
+    @Column(name = "dedupe_priority")
+    @Builder.Default
+    private Integer dedupePriority = 100;
+
+    @Column(length = 255)
+    private String remark;
+
+    @Column(name = "last_verified_at")
+    private LocalDateTime lastVerifiedAt;
+
+    @Column(name = "last_result", length = 255)
+    private String lastResult;
+
+    @Column(name = "last_error", length = 1024)
+    private String lastError;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
 
     private LocalDateTime createdAt;
 

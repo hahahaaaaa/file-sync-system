@@ -1,94 +1,109 @@
 <template>
-  <el-dialog
+  <GDialog
     v-model="dialogVisible"
     title="移动到"
     width="520px"
-    append-to-body
-    class="move-dialog vercel-dialog"
-    destroy-on-close
+    fullscreen-on-mobile
     @close="handleClose"
   >
-    <div class="move-dialog-content">
-      <div class="current-dest-card vercel-card">
-        <div class="dest-label">
-          <el-icon><Location /></el-icon>
+    <div class="flex flex-col h-[60vh] md:h-[480px] bg-white -m-5 max-[768px]:-m-4 max-[768px]:h-full">
+      <!-- 目标位置 -->
+      <div class="px-5 py-4 bg-gradient-to-b from-gray-50 to-white shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+        <div class="flex items-center gap-2 text-sm text-gray-500 font-medium mb-2">
+          <MapPin :size="15" class="text-link" />
           <span>目标位置</span>
-          <div style="flex:1"></div>
-          <el-radio-group v-model="moveViewMode" size="small">
-            <el-radio-button label="list">
-              <el-icon><Menu /></el-icon>
-            </el-radio-button>
-            <el-radio-button label="grid">
-              <el-icon><GridIcon /></el-icon>
-            </el-radio-button>
-          </el-radio-group>
+          <div class="flex-1"></div>
+          <div class="flex rounded shadow-border-light overflow-hidden bg-white">
+            <button
+              type="button"
+              class="flex items-center justify-center w-8 h-8 transition-colors max-[768px]:min-w-11 max-[768px]:min-h-11"
+              :class="moveViewMode === 'list' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'"
+              title="列表视图"
+              aria-label="列表视图"
+              @click="moveViewMode = 'list'"
+            >
+              <List :size="14" />
+            </button>
+            <button
+              type="button"
+              class="flex items-center justify-center w-8 h-8 transition-colors max-[768px]:min-w-11 max-[768px]:min-h-11"
+              :class="moveViewMode === 'grid' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'"
+              title="网格视图"
+              aria-label="网格视图"
+              @click="moveViewMode = 'grid'"
+            >
+              <LayoutGrid :size="14" />
+            </button>
+          </div>
         </div>
-        <div class="dest-path-wrapper">
-          <el-breadcrumb separator-icon="ArrowRight" class="dest-breadcrumb">
-            <el-breadcrumb-item v-for="(item, index) in movePathSegments" :key="index">
+        <div class="bg-white rounded-md shadow-border px-3 py-2">
+          <div class="flex items-center flex-wrap text-[15px]">
+            <template v-for="(item, index) in movePathSegments" :key="index">
+              <ChevronRight v-if="index > 0" :size="14" class="text-gray-400 mx-1 shrink-0" />
               <span
-                class="crumb-link"
-                :class="{ 'is-last': index === movePathSegments.length - 1 }"
+                class="font-medium transition-colors"
+                :class="index === movePathSegments.length - 1
+                  ? 'text-gray-900 font-semibold pointer-events-none'
+                  : 'text-gray-600 cursor-pointer hover:text-link hover:underline'"
                 @click="moveNavigateToIndex(index)"
               >
                 {{ item.name }}
               </span>
-            </el-breadcrumb-item>
-          </el-breadcrumb>
+            </template>
+          </div>
         </div>
       </div>
 
-      <div class="folder-list-wrapper" v-loading="moveLoading">
-        <div v-if="moveFolders.length === 0" class="empty-state">
-          <el-empty description="没有子文件夹" :image-size="60" />
+      <!-- 文件夹列表 -->
+      <div class="relative flex-1 overflow-y-auto px-5 py-4 bg-white">
+        <div v-if="moveLoading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/70">
+          <GSpin text="加载中..." />
+        </div>
+        <div v-if="moveFolders.length === 0" class="h-full flex items-center justify-center">
+          <GEmpty description="没有子文件夹" />
         </div>
         <template v-else>
-          <div v-if="moveViewMode === 'list'" class="folder-list">
+          <div v-if="moveViewMode === 'list'" class="flex flex-col">
             <div
               v-for="folder in moveFolders"
               :key="folder.id"
-              class="folder-item-list"
+              class="group flex items-center px-3 py-3 rounded-md cursor-pointer transition-colors hover:bg-gray-50 max-[768px]:min-h-11"
+              aria-label="进入子目录"
               @click="moveEnterFolder(folder)"
             >
-              <el-icon class="folder-icon"><Folder /></el-icon>
-              <span class="folder-name" :title="folder.name">{{ folder.name }}</span>
-              <el-icon class="arrow-icon"><ArrowRight /></el-icon>
+              <Folder :size="18" class="text-link mr-3 shrink-0" />
+              <span class="flex-1 text-[15px] text-gray-900 truncate" :title="folder.name">{{ folder.name }}</span>
+              <ChevronRight :size="14" class="text-gray-400 opacity-0 transition-all group-hover:opacity-100 group-hover:text-link max-md:opacity-100 max-[768px]:opacity-100" />
             </div>
           </div>
-          <div v-else class="folder-grid">
+          <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] max-md:grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-3 max-md:gap-2">
             <div
               v-for="folder in moveFolders"
               :key="folder.id"
-              class="folder-card vercel-card"
+              class="flex flex-col items-center px-2 py-4 max-md:py-3 rounded-md cursor-pointer bg-white shadow-card transition-all hover:bg-gray-50 hover:shadow-elevated hover:-translate-y-0.5"
               @click="moveEnterFolder(folder)"
             >
-              <div class="folder-icon-wrapper">
-                <el-icon class="folder-icon"><Folder /></el-icon>
+              <div class="w-12 h-12 max-md:w-10 max-md:h-10 bg-info-light rounded-md flex items-center justify-center mb-2">
+                <Folder :size="24" class="text-link max-md:w-5 max-md:h-5" />
               </div>
-              <span class="folder-name" :title="folder.name">{{ folder.name }}</span>
-              <el-icon class="arrow-icon"><ArrowRight /></el-icon>
+              <span class="w-full text-center text-[13px] max-md:text-xs text-gray-900 truncate" :title="folder.name">{{ folder.name }}</span>
             </div>
           </div>
         </template>
       </div>
     </div>
     <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="handleCancel" class="vercel-btn-secondary">取消</el-button>
-        <el-button type="primary" @click="handleConfirm" :loading="moving" class="vercel-btn-primary">
-          移动到此处
-        </el-button>
-      </div>
+      <GButton @click="handleCancel">取消</GButton>
+      <GButton type="primary" :loading="moving" @click="handleConfirm">移动到此处</GButton>
     </template>
-  </el-dialog>
+  </GDialog>
 </template>
 
 <script setup>
 import { ref, watch } from 'vue'
-import {
-  Folder, Location, ArrowRight, Menu, Grid as GridIcon
-} from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { Folder, MapPin, ChevronRight, List, LayoutGrid } from 'lucide-vue-next'
+import { toast } from '@/utils/toast'
+import { GButton, GDialog, GEmpty, GSpin } from '@/components/ui'
 
 const props = defineProps({
   modelValue: {
@@ -161,7 +176,7 @@ const loadMoveFolders = async (cid) => {
       }))
   } catch (e) {
     console.error('loadMoveFolders error:', e)
-    ElMessage.error('加载文件夹失败: ' + (e.message || '未知错误'))
+    toast.error('加载文件夹失败: ' + (e.message || '未知错误'))
   } finally {
     moveLoading.value = false
   }
@@ -193,7 +208,7 @@ const handleConfirm = async () => {
     })
     dialogVisible.value = false
   } catch (e) {
-    ElMessage.error('移动失败: ' + (e.message || '未知错误'))
+    toast.error('移动失败: ' + (e.message || '未知错误'))
   } finally {
     moving.value = false
   }
@@ -216,270 +231,3 @@ const getFileApi = () => {
   return fileApi
 }
 </script>
-
-<style scoped lang="scss">
-.move-dialog {
-  :deep(.el-dialog) {
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-    box-shadow: var(--shadow-elevated);
-  }
-
-  :deep(.el-dialog__header) {
-    margin: 0;
-    padding: var(--space-4) var(--space-5);
-    border-bottom: var(--shadow-border);
-
-    .el-dialog__title {
-      font-weight: 600;
-      font-size: 1.125rem;
-      color: var(--gray-900);
-    }
-  }
-
-  :deep(.el-dialog__body) {
-    padding: 0 !important;
-  }
-
-  :deep(.el-dialog__footer) {
-    padding: var(--space-4) var(--space-5);
-    border-top: var(--shadow-border);
-    background: var(--gray-50);
-  }
-}
-
-.move-dialog-content {
-  display: flex;
-  flex-direction: column;
-  height: 480px;
-  background: var(--pure-white);
-
-  .current-dest-card {
-    padding: var(--space-4) var(--space-5);
-    background: linear-gradient(to bottom, var(--gray-50), var(--pure-white));
-    border-bottom: var(--shadow-border);
-    border-radius: 0;
-    box-shadow: none;
-
-    .dest-label {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      font-size: 0.875rem;
-      color: var(--gray-500);
-      margin-bottom: var(--space-2);
-      font-weight: 500;
-
-      .el-icon {
-        color: var(--link-blue);
-      }
-    }
-
-    .dest-path-wrapper {
-      background: var(--pure-white);
-      border: var(--shadow-border);
-      border-radius: var(--radius-md);
-      padding: var(--space-2) var(--space-3);
-      box-shadow: var(--shadow-subtle);
-
-      .dest-breadcrumb {
-        font-size: 0.9375rem;
-
-        :deep(.el-breadcrumb__separator) {
-          color: var(--gray-400);
-          margin: 0 4px;
-        }
-
-        .crumb-link {
-          cursor: pointer;
-          color: var(--gray-600);
-          transition: color var(--transition-fast);
-          font-weight: 500;
-
-          &:hover {
-            color: var(--link-blue);
-            text-decoration: underline;
-          }
-
-          &.is-last {
-            color: var(--gray-900);
-            font-weight: 600;
-            pointer-events: none;
-
-            &:hover {
-              text-decoration: none;
-            }
-          }
-        }
-      }
-    }
-  }
-
-  .folder-list-wrapper {
-    flex: 1;
-    overflow-y: auto;
-    padding: var(--space-4) var(--space-5);
-    background: var(--pure-white);
-
-    &::-webkit-scrollbar {
-      width: 6px;
-    }
-    &::-webkit-scrollbar-thumb {
-      background-color: var(--gray-100);
-      border-radius: var(--radius-sm);
-    }
-    &::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    .empty-state {
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .folder-list {
-      .folder-item-list {
-        display: flex;
-        align-items: center;
-        padding: var(--space-3) var(--space-3);
-        border-radius: var(--radius-md);
-        cursor: pointer;
-        transition: all var(--transition-fast);
-
-        &:hover {
-          background: var(--gray-50);
-          
-          .arrow-icon {
-            opacity: 1;
-            color: var(--link-blue);
-          }
-        }
-
-        .folder-icon {
-          color: var(--link-blue);
-          margin-right: var(--space-3);
-          font-size: 1.125rem;
-        }
-
-        .folder-name {
-          flex: 1;
-          font-size: 0.9375rem;
-          color: var(--gray-900);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .arrow-icon {
-          color: var(--gray-400);
-          font-size: 0.875rem;
-          opacity: 0;
-          transition: all var(--transition-fast);
-        }
-      }
-    }
-
-    .folder-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-      gap: var(--space-3);
-
-      .folder-card {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding: var(--space-4) var(--space-2);
-        border-radius: var(--radius-md);
-        cursor: pointer;
-        transition: all var(--transition-fast);
-        background: var(--pure-white);
-        box-shadow: var(--shadow-card);
-
-        &:hover {
-          background: var(--gray-50);
-          box-shadow: var(--shadow-elevated);
-          transform: translateY(-2px);
-        }
-
-        .folder-icon-wrapper {
-          width: 48px;
-          height: 48px;
-          background: rgba(0, 114, 245, 0.1);
-          border-radius: var(--radius-md);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          margin-bottom: var(--space-2);
-
-          .folder-icon {
-            font-size: 1.5rem;
-            color: var(--link-blue);
-          }
-        }
-
-        .folder-name {
-          width: 100%;
-          text-align: center;
-          font-size: 0.8125rem;
-          color: var(--gray-900);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .arrow-icon {
-          display: none;
-        }
-      }
-    }
-  }
-}
-
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-3);
-}
-
-// Mobile responsive
-@media (max-width: 768px) {
-  .move-dialog {
-    :deep(.el-dialog) {
-      width: 95% !important;
-      margin: 0 auto;
-    }
-  }
-  
-  .move-dialog-content {
-    height: 60vh;
-    
-    .folder-list-wrapper {
-      padding: var(--space-3);
-      
-      .folder-grid {
-        grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-        gap: var(--space-2);
-        
-        .folder-card {
-          padding: var(--space-3) var(--space-1);
-          
-          .folder-icon-wrapper {
-            width: 40px;
-            height: 40px;
-            
-            .folder-icon {
-              font-size: 1.25rem;
-            }
-          }
-          
-          .folder-name {
-            font-size: 0.75rem;
-          }
-        }
-      }
-    }
-  }
-}
-</style>

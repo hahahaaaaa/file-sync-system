@@ -1,0 +1,83 @@
+name: Publish Docker images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ghcr-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: backend
+            context: .
+            dockerfile: backend/Dockerfile
+          - image: crawler-worker
+            context: crawler-worker-go
+            dockerfile: crawler-worker-go/Dockerfile
+          - image: crawler-x11-click
+            context: crawler-x11-click
+            dockerfile: crawler-x11-click/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository }}/${{ matrix.image }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate Compose and promote the complete release
+        env:
+          PG_PASSWORD: validation-only
+          SILO_ROOT_PASSWORD: validation-only
+          FSS_IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker compose --profile x11-click config --quiet
+          for name in backend crawler-worker crawler-x11-click; do
+            image="ghcr.io/$GITHUB_REPOSITORY/$name"
+            docker compose --profile x11-click config --images | grep -Fx "$image:$GITHUB_SHA"
+            docker buildx imagetools inspect "$image:$GITHUB_SHA" >/dev/null
+          done
+          for name in backend crawler-worker crawler-x11-click; do
+            image="ghcr.io/$GITHUB_REPOSITORY/$name"
+            docker buildx imagetools create -t "$image:latest" "$image:$GITHUB_SHA"
+          done

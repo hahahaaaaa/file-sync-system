@@ -89,25 +89,26 @@ public class DuplicateGroupProcessor {
         List<DuplicateFile> allFiles = fileRepository.findByGroupIdIn(groupIds);
 
         List<String> allFileIds = allFiles.stream().map(DuplicateFile::getFileId).filter(Objects::nonNull).distinct().toList();
+        List<String> allFileNames = allFiles.stream().map(DuplicateFile::getFileName).filter(Objects::nonNull).distinct().toList();
         List<String> allBaseCodes = allFiles.stream().map(DuplicateFile::getBaseCode).filter(s -> s != null && !s.isBlank()).distinct().toList();
         Set<String> whitelistedFileIds = filterService.getWhitelistedFileIds(allFileIds);
         Set<String> whitelistedBaseCodes = filterService.getWhitelistedBaseCodes(allBaseCodes);
+        Set<String> whitelistedFileNames = filterService.getWhitelistedFileNames(allFileNames);
         Set<String> blacklistedFileIds = filterService.getBlacklistedFileIds(allFileIds);
-        Set<String> blacklistedBaseCodes = filterService.getBlacklistedBaseCodes(allBaseCodes);
+        Set<String> blacklistedFileNames = filterService.getBlacklistedFileNames(allFileNames);
 
         Map<Long, List<DuplicateFile>> filesByGroup = allFiles.stream().collect(Collectors.groupingBy(DuplicateFile::getGroupId));
 
         return groups.stream().map(g -> {
             List<DuplicateFile> files = filesByGroup.getOrDefault(g.getId(), Collections.emptyList());
-            List<DuplicateFile> filteredFiles = files.stream()
+                List<DuplicateFile> filteredFiles = files.stream()
                     .filter(f -> {
                         String fid = f.getFileId();
                         String code = f.getBaseCode();
                         boolean isWhite = (fid != null && whitelistedFileIds.contains(fid))
-                                || (code != null && !code.isBlank() && whitelistedBaseCodes.contains(code));
-                        boolean isBlack = (fid != null && blacklistedFileIds.contains(fid))
-                                || (code != null && !code.isBlank() && blacklistedBaseCodes.contains(code));
-                        return !isWhite && !isBlack;
+                                || (code != null && !code.isBlank() && whitelistedBaseCodes.contains(code))
+                                || (f.getFileName() != null && whitelistedFileNames.contains(filterService.normalizeFilterFilename(f.getFileName())));
+                        return !isWhite;
                     })
                     .toList();
 
@@ -118,6 +119,7 @@ public class DuplicateGroupProcessor {
             List<DuplicateFileDTO> fileDTOs = filteredFiles.stream().map(f -> DuplicateFileDTO.builder()
                     .id(f.getId())
                     .fileId(f.getFileId())
+                    .pickCode(f.getPickCode())
                     .fileName(f.getFileName())
                     .filePath(f.getFilePath())
                     .fileSize(f.getFileSize())
@@ -126,6 +128,9 @@ public class DuplicateGroupProcessor {
                     .localPath(f.getLocalPath())
                     .recommended(f.isRecommended())
                     .selected(f.isSelected())
+                    .blacklisted(f.isBlacklisted()
+                            || (f.getFileId() != null && blacklistedFileIds.contains(f.getFileId()))
+                            || (f.getFileName() != null && blacklistedFileNames.contains(filterService.normalizeFilterFilename(f.getFileName()))))
                     .action(f.getAction().name())
                     .build()).collect(Collectors.toList());
 
@@ -146,6 +151,7 @@ public class DuplicateGroupProcessor {
                     .fileCount(filteredFiles.size())
                     .status(g.getStatus().name())
                     .recommendedKeepFileId(keepId)
+                    .hasBlacklistedFile(fileDTOs.stream().anyMatch(DuplicateFileDTO::isBlacklisted))
                     .files(fileDTOs)
                     .build();
         }).filter(Objects::nonNull).collect(Collectors.toList());

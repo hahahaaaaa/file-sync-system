@@ -1,199 +1,224 @@
 <template>
-  <div class="page-container dashboard-container">
+  <div class="space-y-6">
     <!-- Header Section -->
-    <div class="dashboard-header">
-      <div class="header-content">
-        <h1 class="display-hero">{{ greeting }}，这里的每一刻都在同步</h1>
-        <div class="date-row">
-          <span class="date-text">{{ currentDate }}</span>
-          <span class="system-mini-info">{{ systemInfo.os }} · Java {{ systemInfo.javaVersion }} · {{ systemInfo.uptime }}</span>
+    <div class="flex items-center justify-between max-md:flex-col max-md:items-stretch max-md:gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-heading text-gray-900 max-md:text-lg">{{ greeting }}，这里的每一刻都在同步</h1>
+        <div class="mt-1 flex items-center gap-3 max-md:flex-wrap max-md:gap-1">
+          <span class="text-sm text-gray-500">{{ currentDate }}</span>
+          <span class="rounded-pill bg-gray-50 px-2.5 py-0.5 text-xs text-gray-500 shadow-border-light">{{ systemInfo.os }} · Java {{ systemInfo.javaVersion }} · {{ systemInfo.uptime }}</span>
         </div>
       </div>
-      <div class="header-actions">
-        <el-button type="primary" class="refresh-btn" @click="refreshAll" :loading="loading">
-          <LucideIcon name="RefreshCw" size="16" />
-          <span>刷新数据</span>
-        </el-button>
-      </div>
+      <GButton type="primary" icon="RefreshCw" :loading="loading" class="max-md:h-11 max-md:w-full" @click="refreshAll">刷新数据</GButton>
     </div>
 
     <!-- Stats Grid -->
-    <div class="stats-grid">
-      <div class="vercel-card stat-card">
-        <div class="stat-icon muted">
+    <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6 max-md:gap-2 max-md:[&>.g-card]:p-2 max-md:[&>.g-card]:gap-2 max-md:[&_.whitespace-nowrap]:whitespace-normal max-md:[overflow-wrap:anywhere]">
+      <div class="g-card flex items-center gap-3 p-4">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-600">
           <LucideIcon name="ArrowUpDown" size="22" />
         </div>
-        <div class="stat-info">
-          <span class="stat-label">总同步流量</span>
-          <span class="stat-value">{{ formatFileSize(stats.totalBytes) }}</span>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 whitespace-nowrap text-[13px] text-gray-500">总同步流量</span>
+          <span class="whitespace-nowrap text-lg font-semibold text-gray-900">{{ formatFileSize(stats.totalBytes) }}</span>
         </div>
       </div>
 
-      <div class="vercel-card stat-card">
-        <div class="stat-icon muted">
+      <div class="g-card flex items-center gap-3 p-4">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-600">
           <LucideIcon name="Activity" size="22" />
         </div>
-        <div class="stat-info">
-          <span class="stat-label">运行中任务</span>
-          <span class="stat-value">{{ activeTasksCount }}</span>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 whitespace-nowrap text-[13px] text-gray-500">运行中任务</span>
+          <span class="whitespace-nowrap text-lg font-semibold text-gray-900">{{ activeTasksCount }}</span>
         </div>
       </div>
 
-      <div class="vercel-card stat-card">
-        <div class="stat-icon muted">
+      <div class="g-card flex items-center gap-3 p-4">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-600">
           <LucideIcon name="Files" size="22" />
         </div>
-        <div class="stat-info">
-          <span class="stat-label">今日同步文件</span>
-          <span class="stat-value">{{ todayFileCount }}</span>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 whitespace-nowrap text-[13px] text-gray-500">今日同步文件</span>
+          <span class="whitespace-nowrap text-lg font-semibold text-gray-900">{{ todayFileCount }}</span>
         </div>
       </div>
 
-      <div class="vercel-card stat-card">
-        <div class="stat-icon muted">
+      <div class="g-card flex items-center gap-3 p-4">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-600">
           <LucideIcon name="Layers" size="22" />
         </div>
-        <div class="stat-info">
-          <span class="stat-label">全部任务</span>
-          <span class="stat-value">{{ allTasks.length }}</span>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 whitespace-nowrap text-[13px] text-gray-500">全部任务</span>
+          <span class="whitespace-nowrap text-lg font-semibold text-gray-900">{{ allTasks.length }}</span>
         </div>
       </div>
 
-      <div class="vercel-card stat-card">
-        <div class="stat-icon" :class="rateLimitStatus?.rateLimited ? 'error' : 'muted'">
+      <div class="g-card flex items-center gap-3 p-4">
+        <div
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md"
+          :class="rateLimitStatus?.rateLimited ? 'bg-danger-light text-danger-text' : 'bg-gray-100 text-gray-600'"
+        >
           <LucideIcon name="Shield" size="22" />
         </div>
-        <div class="stat-info">
-          <span class="stat-label">系统状态</span>
-          <span class="stat-value" :class="{ 'text-warning': rateLimitStatus?.rateLimited }">
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 whitespace-nowrap text-[13px] text-gray-500">系统状态</span>
+          <span class="whitespace-nowrap text-lg font-semibold text-gray-900" :class="{ 'text-warning-text': rateLimitStatus?.rateLimited }">
             {{ rateLimitStatus?.rateLimited ? '风控限制中' : '运行正常' }}
           </span>
         </div>
       </div>
 
-      <div class="vercel-card stat-card">
-        <div class="stat-icon" :class="cloud115IssueStatus?.blocked ? 'error' : 'muted'">
+      <div class="g-card flex items-center gap-3 p-4">
+        <div
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md"
+          :class="cloud115IssueStatus?.blocked ? 'bg-danger-light text-danger-text' : 'bg-gray-100 text-gray-600'"
+        >
           <LucideIcon name="Cloud" size="22" />
         </div>
-        <div class="stat-info">
-          <span class="stat-label">115网盘状态</span>
-          <span class="stat-value" :class="{ 'text-error': cloud115IssueStatus?.blocked }">
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 whitespace-nowrap text-[13px] text-gray-500">115网盘状态</span>
+          <span class="whitespace-nowrap text-lg font-semibold text-gray-900" :class="{ 'text-danger-text': cloud115IssueStatus?.blocked }">
             {{ cloud115IssueStatus?.blocked ? '需要验证' : '连接正常' }}
           </span>
         </div>
       </div>
 
-      <div class="vercel-card stat-card">
-        <div class="stat-icon" :class="onlineClientCount > 0 ? 'muted' : 'error'">
+      <div class="g-card flex items-center gap-3 p-4">
+        <div
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md"
+          :class="onlineClientCount > 0 ? 'bg-gray-100 text-gray-600' : 'bg-danger-light text-danger-text'"
+        >
           <LucideIcon name="MonitorCog" size="22" />
         </div>
-        <div class="stat-info">
-          <span class="stat-label">Windows客户端</span>
-          <span class="stat-value">{{ onlineClientCount }}/{{ clientDevices.length }} 在线</span>
+        <div class="flex min-w-0 flex-col">
+          <span class="mb-0.5 whitespace-nowrap text-[13px] text-gray-500">Windows客户端</span>
+          <span class="whitespace-nowrap text-lg font-semibold text-gray-900">{{ onlineClientCount }}/{{ clientDevices.length }} 在线</span>
         </div>
       </div>
     </div>
 
     <!-- Main Content Grid -->
-    <div class="main-content-grid">
+    <div class="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2">
       <!-- Left Column: All Tasks -->
-      <div class="content-column">
-        <div class="vercel-card section-card">
-          <div class="card-header">
-            <h3 class="card-title">
-              <LucideIcon name="ListTodo" size="20" class="title-icon" />
+      <div class="flex min-h-0 flex-col">
+        <div class="g-card flex flex-1 flex-col overflow-hidden">
+          <div class="flex items-center justify-between px-5 py-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+            <h3 class="flex items-center gap-2 text-base font-semibold text-gray-900">
+              <LucideIcon name="ListTodo" size="20" class="text-gray-500" />
               全部任务
             </h3>
-            <span class="task-total-badge">共 {{ allTasks.length }} 个</span>
+            <span class="text-[13px] text-gray-500">共 {{ visibleTasks.length }} 个</span>
           </div>
-          <div class="card-body padding-0">
-            <div v-if="allTasks.length > 0" class="task-list">
-              <div v-for="task in allTasks" :key="`${task._type}-${task.id}`" class="task-list-item">
-                <div class="task-left">
-                  <div class="task-status-dot" :class="getTaskDotClass(task)"></div>
-                  <div class="task-text">
-                    <span class="task-name">{{ task.name || task.taskName }}</span>
-                    <span class="task-meta">{{ getTaskMetaText(task) }}</span>
+          <div class="flex flex-wrap gap-1 px-4 py-2">
+            <button v-for="item in taskFilters" :key="item.key" type="button"
+              class="rounded px-3 py-2 text-xs max-md:min-h-11"
+              :aria-pressed="taskFilter === item.key"
+              :class="taskFilter === item.key ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'"
+              @click="taskFilter = item.key">{{ item.label }} {{ item.count }}</button>
+          </div>
+          <div class="max-h-[540px] flex-1 overflow-auto">
+            <div v-if="visibleTasks.length > 0" class="divide-y divide-gray-100">
+              <div
+                v-for="task in visibleTasks"
+                :key="`${task._type}-${task.id}`"
+                class="flex items-center justify-between gap-2 px-5 py-3 transition-colors hover:bg-gray-50"
+              >
+                <div class="flex min-w-0 flex-1 items-center gap-3">
+                  <div
+                    class="h-2 w-2 shrink-0 rounded-full"
+                    :class="{ running: 'dot-running bg-success', idle: 'bg-gray-500', disabled: 'bg-gray-100', error: 'bg-danger' }[getTaskDotClass(task)]"
+                  ></div>
+                  <div class="flex min-w-0 flex-col">
+                    <button v-if="isNovelTask(task)" type="button" class="truncate text-left text-sm font-medium text-gray-900 hover:underline"
+                      :title="task.taskName" @click="openNovelTasks(task)">{{ task.taskName }}</button>
+                    <span v-else class="truncate text-sm font-medium text-gray-900">{{ task.name || task.taskName }}</span>
+                    <span v-if="!isNovelTask(task) || task.meta" class="mt-0.5 text-xs text-gray-500">{{ getTaskMetaText(task) }}</span>
                   </div>
                 </div>
-                <div class="task-right">
-                  <el-tag size="small" :type="getTaskTypeTagType(task._type)" effect="plain" class="type-tag">{{ getTaskTypeLabel(task._type) }}</el-tag>
-                  <el-tag size="small" :type="getTaskTagType(task)" effect="light">{{ getTaskStatusLabel(task) }}</el-tag>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <GTag :type="{ primary: 'blue', warning: 'warning', danger: 'danger', info: 'info' }[getTaskTypeTagType(task._type)] || 'info'">{{ getTaskTypeLabel(task._type) }}</GTag>
+                  <GTag :type="{ info: 'info', danger: 'danger', success: 'success' }[getTaskTagType(task)] || 'info'">{{ getTaskStatusLabel(task) }}</GTag>
                 </div>
               </div>
             </div>
-            <div v-else class="empty-list">暂无任务</div>
+            <div v-else class="px-5 py-10 text-center text-sm text-gray-500">暂无任务</div>
           </div>
         </div>
       </div>
 
       <!-- Right Column: Running Tasks -->
-      <div class="content-column">
-        <div class="vercel-card section-card">
-          <div class="card-header">
-            <h3 class="card-title">
-              <LucideIcon name="PlayCircle" size="20" class="title-icon" />
+      <div class="flex min-h-0 flex-col">
+        <div class="g-card flex flex-1 flex-col overflow-hidden">
+          <div class="flex items-center justify-between px-5 py-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+            <h3 class="flex items-center gap-2 text-base font-semibold text-gray-900">
+              <LucideIcon name="PlayCircle" size="20" class="text-gray-500" />
               正在运行
             </h3>
-            <el-tag v-if="activeTasksCount > 0" type="success" effect="light" round>{{ activeTasksCount }} 个运行中</el-tag>
-            <el-tag v-else type="info" effect="plain" round>暂无运行任务</el-tag>
+            <GTag v-if="activeTasksCount > 0" type="success">{{ activeTasksCount }} 个运行中</GTag>
+            <GTag v-else>暂无运行任务</GTag>
           </div>
 
-          <div class="card-body">
+          <div class="flex-1 overflow-auto p-5">
             <!-- Rate Limit Warning -->
-            <div v-if="rateLimitStatus?.rateLimited" class="vercel-alert vercel-alert-warning">
-              <div class="alert-icon"><LucideIcon name="AlertTriangle" size="20" /></div>
-              <div class="alert-content">
-                <div class="alert-title">API 请求频率限制中</div>
-                <div class="alert-desc">等待 {{ rateLimitStatus.remainingSeconds }} 秒后继续，队列 {{ rateLimitStatus.pendingCount }} 个请求。</div>
+            <div v-if="rateLimitStatus?.rateLimited" class="mb-4 flex items-start gap-3 rounded-md bg-warning-light p-3">
+              <LucideIcon name="AlertTriangle" size="20" class="mt-0.5 shrink-0 text-warning-text" />
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-semibold text-warning-text">API 请求频率限制中</div>
+                <div class="mt-0.5 text-[13px] leading-snug text-warning-text">等待 {{ rateLimitStatus.remainingSeconds }} 秒后继续，队列 {{ rateLimitStatus.pendingCount }} 个请求。</div>
               </div>
-              <el-button size="small" class="btn-warning-light" @click="clearRateLimit">清除</el-button>
+              <GButton size="small" class="shrink-0" @click="clearRateLimit">清除</GButton>
             </div>
 
             <!-- 115 Issue Warning -->
-            <div v-if="cloud115IssueStatus?.blocked" class="vercel-alert vercel-alert-error">
-              <div class="alert-icon"><LucideIcon name="ShieldAlert" size="20" /></div>
-              <div class="alert-content">
-                <div class="alert-title">115网盘需要安全验证</div>
-                <div class="alert-desc">请在手机App完成验证后点击恢复同步。</div>
+            <div v-if="cloud115IssueStatus?.blocked" class="mb-4 flex items-start gap-3 rounded-md bg-danger-light p-3">
+              <LucideIcon name="ShieldAlert" size="20" class="mt-0.5 shrink-0 text-danger-text" />
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-semibold text-danger-text">115网盘需要安全验证</div>
+                <div class="mt-0.5 text-[13px] leading-snug text-danger-text">请在手机App完成验证后点击恢复同步。</div>
               </div>
-              <el-button size="small" class="btn-danger-light" @click="clearCloud115Issue">已验证</el-button>
+              <GButton size="small" class="shrink-0" @click="clearCloud115Issue">已验证</GButton>
             </div>
 
             <!-- Running Task List -->
-            <div v-if="runningTasks.length > 0" class="running-tasks-list">
-              <div v-for="task in runningTasks" :key="`${task._type}-${task.taskId}`" class="task-progress-item vercel-card">
-                <div class="task-info-row">
-                  <div class="task-name-group">
-                    <el-tag size="small" :type="getTaskTypeTagType(task._type)" effect="plain" class="type-tag-sm">{{ getRunningTypeLabel(task._type) }}</el-tag>
-                    <span class="task-name">{{ task.taskName }}</span>
+            <div v-if="runningTasks.length > 0" class="flex flex-col gap-4">
+              <div
+                v-for="task in runningTasks"
+                :key="`${task._type}-${task.taskId}`"
+                class="rounded-md bg-gray-50 p-4 shadow-border-light transition-shadow hover:shadow-card"
+              >
+                <div class="mb-3 flex items-center justify-between">
+                  <div class="mr-2 flex min-w-0 flex-1 items-center gap-1.5">
+                    <GTag class="shrink-0" :type="{ primary: 'blue', warning: 'warning', danger: 'danger', info: 'info' }[getTaskTypeTagType(task._type)] || 'info'">{{ getRunningTypeLabel(task._type) }}</GTag>
+                    <button v-if="isNovelTask(task)" type="button" class="truncate text-left text-[15px] font-semibold text-gray-900 hover:underline"
+                      :title="task.taskName" @click="openNovelTasks(task)">{{ task.taskName }}</button>
+                    <span v-else class="truncate text-[15px] font-semibold text-gray-900">{{ task.taskName }}</span>
                   </div>
-                  <el-tag size="small" :type="getStatusType(task.status)">{{ getPhaseLabel(task.phase) }}</el-tag>
+                  <GTag class="shrink-0" :type="{ primary: 'blue', warning: 'warning', danger: 'danger', success: 'success', info: 'info' }[getStatusType(task.status)] || 'info'">{{ getPhaseLabel(task.phase) }}</GTag>
                 </div>
 
-                <div class="vercel-progress progress-bar-wrapper">
-                  <el-progress
-                    :percentage="Number(task.progressPercent || 0)"
-                    :status="getProgressStatus(task.status)"
-                    :stroke-width="8"
-                    :show-text="false"
-                    striped
-                    striped-flow
-                  />
-                  <span class="progress-text">{{ Number(task.progressPercent || 0).toFixed(1) }}%</span>
+                <div class="mb-3 flex items-center gap-3">
+                  <div class="min-w-0 flex-1">
+                    <GProgress
+                      :percentage="Number(task.progressPercent || 0)"
+                      :status="getProgressStatus(task.status)"
+                      :show-text="false"
+                    />
+                  </div>
+                  <span class="w-14 shrink-0 text-right text-sm font-semibold text-link">{{ Number(task.progressPercent || 0).toFixed(1) }}%</span>
                 </div>
 
-                <div class="task-meta-row">
-                  <div class="meta-item">
-                    <span class="label">当前文件:</span>
-                    <span class="value filename" :title="task.currentFile">{{ task.currentFile || '--' }}</span>
+                <div class="flex items-center justify-between text-[13px] text-gray-500">
+                  <div class="flex max-w-[55%] items-center gap-1.5">
+                    <span class="shrink-0 text-gray-500">{{ isNovelTask(task) ? '当前采集' : '当前文件' }}</span>
+                    <span class="truncate text-gray-600" :title="task.currentFile">{{ task.currentFile || '--' }}</span>
                   </div>
-                  <div class="meta-stats">
-                    <span v-if="task.fetchPhase" class="stat-pill">{{ task.fetchPhase }}</span>
-                    <span v-if="task.transferSpeed > 0" class="stat-pill speed">
+                  <div class="flex shrink-0 gap-2">
+                    <span v-if="task.fetchPhase" class="flex items-center gap-1 rounded-sm bg-gray-100 px-2 py-0.5 text-xs">{{ task.fetchPhase }}</span>
+                    <span v-if="task.transferSpeed > 0" class="flex items-center gap-1 rounded-sm bg-info-light px-2 py-0.5 text-xs text-link">
                       <LucideIcon name="Zap" size="12" /> {{ formatSpeed(task.transferSpeed) }}
                     </span>
-                    <span v-if="task.totalBytes > 0" class="stat-pill">
+                    <span v-if="task.totalBytes > 0" class="flex items-center gap-1 rounded-sm bg-gray-100 px-2 py-0.5 text-xs">
                       {{ formatFileSize(task.transferredBytes) }} / {{ formatFileSize(task.totalBytes) }}
                     </span>
                   </div>
@@ -201,324 +226,311 @@
               </div>
             </div>
 
-            <div v-else class="empty-state">
-              <div class="empty-icon-wrapper">
+            <div v-else class="flex flex-col items-center justify-center py-10 text-gray-500">
+              <div class="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-gray-100 text-gray-500">
                 <LucideIcon name="CheckCircle" size="48" />
               </div>
-              <p>所有任务已完成，系统待机中</p>
+              <p class="m-0 text-sm">暂无运行中的任务</p>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="client-section">
-      <div class="vercel-card section-card">
-        <div class="card-header">
-          <h3 class="card-title">
-            <LucideIcon name="MonitorCog" size="20" class="title-icon" />
-            Windows 客户端
-          </h3>
-          <el-tag size="small" type="info">{{ clientTransfers.length }} 个传输记录</el-tag>
-        </div>
-        <div class="card-body padding-0">
-          <div v-if="clientDevices.length > 0" class="client-list">
-            <div v-for="client in clientDevices" :key="client.clientId" class="client-list-item">
-              <div class="client-main">
-                <div class="task-status-dot" :class="client.online ? 'running' : 'idle'"></div>
-                <div class="task-text">
-                  <span class="task-name">{{ client.name || client.hostname || client.clientId }}</span>
-                  <span class="task-meta">{{ client.os || '-' }} {{ client.arch || '' }} · {{ client.version || '-' }} · {{ formatTime(client.lastHeartbeatAt) }}</span>
-                </div>
+    <!-- Windows 客户端 -->
+    <div class="g-card overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+        <h3 class="flex items-center gap-2 text-base font-semibold text-gray-900">
+          <LucideIcon name="MonitorCog" size="20" class="text-gray-500" />
+          Windows 客户端
+        </h3>
+        <GTag>{{ clientTransfers.length }} 个传输记录</GTag>
+      </div>
+      <div>
+        <div v-if="clientDevices.length > 0" class="divide-y divide-gray-100">
+          <div
+            v-for="client in clientDevices"
+            :key="client.clientId"
+            class="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-gray-50"
+          >
+            <div class="flex min-w-0 items-center gap-3">
+              <div class="h-2 w-2 shrink-0 rounded-full" :class="client.online ? 'dot-running bg-success' : 'bg-gray-500'"></div>
+              <div class="flex min-w-0 flex-col">
+                <span class="truncate text-sm font-medium text-gray-900">{{ client.name || client.hostname || client.clientId }}</span>
+                <span class="mt-0.5 text-xs text-gray-500">{{ client.os || '-' }} {{ client.arch || '' }} · {{ client.version || '-' }} · {{ formatTime(client.lastHeartbeatAt) }}</span>
               </div>
-              <el-tag size="small" :type="client.online ? 'success' : 'info'" effect="light">{{ client.online ? '在线' : '离线' }}</el-tag>
             </div>
+            <GTag class="shrink-0" :type="client.online ? 'success' : 'info'">{{ client.online ? '在线' : '离线' }}</GTag>
           </div>
-          <div v-else class="empty-list">暂无客户端设备</div>
         </div>
+        <div v-else class="px-5 py-10 text-center text-sm text-gray-500">暂无客户端设备</div>
       </div>
     </div>
 
     <!-- 网盘空间监控 -->
-    <div class="space-info-section">
-      <div class="vercel-card section-card">
-        <div class="card-header">
-          <h3 class="card-title">
-            <LucideIcon name="HardDrive" size="20" class="title-icon" />
-            网盘空间
-          </h3>
-          <div class="header-actions">
-            <el-button size="small" @click="fetchSpaceInfo" :loading="spaceInfoLoading" class="btn-secondary">
-              <LucideIcon name="RefreshCw" size="14" />
-              刷新
-            </el-button>
-          </div>
-        </div>
-        <div class="card-body">
-          <div v-if="spaceInfoList.length > 0" class="space-info-list">
-            <el-table :data="spaceInfoList" size="small" class="space-info-table">
-              <el-table-column label="网盘类型" width="100">
-                <template #default="{ row }">
-                  <el-tag :type="getProviderTagType(row.provider)" size="small">{{ row.accountName || getProviderLabel(row.provider) }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="账户名" min-width="120">
-                <template #default="{ row }">
-                  <span class="account-name">{{ row.accountId || '默认账号' }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="使用情况" width="200">
-                <template #default="{ row }">
-                  <div v-if="row.available && row.total > 0" class="space-progress-inline">
-                    <el-progress 
-                      :percentage="Math.round(row.usagePercent)" 
-                      :color="getSpaceProgressColor(row.usagePercent)"
-                      :stroke-width="6"
-                      style="width: 120px"
-                    />
-                    <span class="usage-text">{{ Math.round(row.usagePercent) }}%</span>
-                  </div>
-                  <span v-else-if="row.warning" class="warning-text">{{ row.warning }}</span>
-                  <span v-else class="no-data">--</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="已用" width="100" align="right">
-                <template #default="{ row }">
-                  <span v-if="row.available" class="size-used">{{ formatFileSize(row.used) }}</span>
-                  <span v-else>--</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="总量" width="100" align="right">
-                <template #default="{ row }">
-                  <span v-if="row.available && row.total > 0" class="size-total">{{ formatFileSize(row.total) }}</span>
-                  <span v-else>--</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="可用" width="100" align="right">
-                <template #default="{ row }">
-                  <span v-if="row.available && row.free > 0" class="size-free">{{ formatFileSize(row.free) }}</span>
-                  <span v-else>--</span>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-          <el-empty v-else description="暂无空间信息" :image-size="60">
-            <el-button type="primary" size="small" @click="fetchSpaceInfo">获取空间信息</el-button>
-          </el-empty>
+    <div class="g-card overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+        <h3 class="flex items-center gap-2 text-base font-semibold text-gray-900">
+          <LucideIcon name="HardDrive" size="20" class="text-gray-500" />
+          网盘空间
+        </h3>
+        <GButton size="small" icon="RefreshCw" :loading="spaceInfoLoading" @click="fetchSpaceInfo">刷新</GButton>
+      </div>
+      <div class="p-5">
+        <GTable
+          v-if="spaceInfoList.length > 0"
+          card-on-mobile
+          :data="spaceInfoList"
+          :columns="[
+            { key: 'provider', label: '网盘类型', width: '100px', slot: 'provider', cardPriority: 'primary' },
+            { key: 'accountId', label: '账户名', slot: 'account' },
+            { key: 'usage', label: '使用情况', width: '200px', slot: 'usage' },
+            { key: 'used', label: '已用', width: '100px', align: 'right', slot: 'used' },
+            { key: 'total', label: '总量', width: '100px', align: 'right', slot: 'total' },
+            { key: 'free', label: '可用', width: '100px', align: 'right', slot: 'free' }
+          ]"
+          row-key="key"
+        >
+          <template #cell-provider="{ row }">
+            <GTag :type="{ success: 'success', primary: 'blue', warning: 'warning', info: 'info' }[getProviderTagType(row.provider)] || 'info'">{{ row.accountName || getProviderLabel(row.provider) }}</GTag>
+          </template>
+          <template #cell-account="{ row }">
+            <span class="font-medium text-gray-700">{{ row.accountId || '默认账号' }}</span>
+          </template>
+          <template #cell-usage="{ row }">
+            <div v-if="row.available && row.total > 0" class="flex items-center gap-2">
+              <div class="w-[120px] shrink-0">
+                <GProgress
+                  :percentage="Math.round(row.usagePercent)"
+                  :status="row.usagePercent >= 90 ? 'exception' : (row.usagePercent >= 70 ? '' : 'success')"
+                  :show-text="false"
+                />
+              </div>
+              <span class="min-w-[35px] text-xs text-gray-500">{{ Math.round(row.usagePercent) }}%</span>
+            </div>
+            <span v-else-if="row.warning" class="text-xs text-gray-500">{{ row.warning }}</span>
+            <span v-else class="text-gray-400">--</span>
+          </template>
+          <template #cell-used="{ row }">
+            <span v-if="row.available" class="font-medium text-danger-text">{{ formatFileSize(row.used) }}</span>
+            <span v-else>--</span>
+          </template>
+          <template #cell-total="{ row }">
+            <span v-if="row.available && row.total > 0" class="font-medium text-gray-700">{{ formatFileSize(row.total) }}</span>
+            <span v-else>--</span>
+          </template>
+          <template #cell-free="{ row }">
+            <span v-if="row.available && row.free > 0" class="font-medium text-success-text">{{ formatFileSize(row.free) }}</span>
+            <span v-else>--</span>
+          </template>
+        </GTable>
+        <div v-else class="py-8 text-center">
+          <p class="mb-3 mt-0 text-sm text-gray-500">暂无空间信息</p>
+          <GButton type="primary" size="small" @click="fetchSpaceInfo">获取空间信息</GButton>
         </div>
       </div>
     </div>
 
     <!-- 同步统计图表 -->
-    <div class="stats-chart-section">
-      <div class="vercel-card section-card">
-        <div class="card-header">
-          <h3 class="card-title">
-            <LucideIcon name="BarChart3" size="20" class="title-icon" />
-            同步统计
-          </h3>
-          <div class="chart-controls">
-            <el-radio-group v-model="statsGranularity" size="small" @change="fetchSyncStats">
-              <el-radio-button label="day">日</el-radio-button>
-              <el-radio-button label="week">周</el-radio-button>
-              <el-radio-button label="month">月</el-radio-button>
-            </el-radio-group>
-          </div>
-        </div>
-        <div class="card-body">
-          <div v-if="syncStatsData.length > 0" class="stats-chart">
-            <div v-for="item in syncStatsData" :key="item.date" class="chart-bar-item">
-              <div class="bar-wrapper">
-                <div class="bar-upload" :style="{ height: getBarHeight(item.uploadBytes) }" :title="`上传: ${formatFileSize(item.uploadBytes)}`"></div>
-                <div class="bar-download" :style="{ height: getBarHeight(item.downloadBytes) }" :title="`下载: ${formatFileSize(item.downloadBytes)}`"></div>
+    <div class="g-card overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+        <h3 class="flex items-center gap-2 text-base font-semibold text-gray-900">
+          <LucideIcon name="BarChart3" size="20" class="text-gray-500" />
+          同步统计
+        </h3>
+        <GRadioGroup v-model="statsGranularity" @change="handleStatsGranularityChange">
+          <GRadio value="day" label="日" />
+          <GRadio value="week" label="周" />
+          <GRadio value="month" label="月" />
+        </GRadioGroup>
+      </div>
+      <div class="p-5">
+        <div class="h-[200px]">
+          <div v-if="syncStatsData.length > 0" class="flex h-full items-end justify-around gap-2 py-5">
+            <div v-for="item in syncStatsData" :key="item.period" class="flex min-w-[40px] max-w-[80px] flex-1 flex-col items-center">
+              <div class="flex h-[140px] w-full items-end justify-center gap-0.5">
+                <div
+                  class="min-h-[2px] w-3 rounded-t-sm bg-success transition-[height] duration-300"
+                  :style="{ height: getBarHeight(item.uploadBytes) }"
+                  :title="`上传: ${formatFileSize(item.uploadBytes)}`"
+                ></div>
+                <div
+                  class="min-h-[2px] w-3 rounded-t-sm bg-link transition-[height] duration-300"
+                  :style="{ height: getBarHeight(item.downloadBytes) }"
+                  :title="`下载: ${formatFileSize(item.downloadBytes)}`"
+                ></div>
               </div>
-              <div class="bar-label">{{ formatChartDate(item.date) }}</div>
-              <div class="bar-value">{{ formatFileSize(item.uploadBytes + item.downloadBytes) }}</div>
+              <div class="mt-2 whitespace-nowrap text-xs text-gray-500">{{ formatChartDate(item.period) }}</div>
+              <div class="mt-0.5 text-[10px] text-gray-400">{{ formatFileSize(item.uploadBytes + item.downloadBytes) }}</div>
             </div>
           </div>
-          <el-empty v-else description="暂无统计数据" :image-size="80" />
-          
-          <div v-if="overallStats" class="overall-stats">
-            <el-divider />
-            <el-row :gutter="24">
-              <el-col :span="6">
-                <div class="overall-stat-item">
-                  <div class="stat-number">{{ overallStats.totalUploadTasks || 0 }}</div>
-                  <div class="stat-label">上传任务</div>
-                </div>
-              </el-col>
-              <el-col :span="6">
-                <div class="overall-stat-item">
-                  <div class="stat-number">{{ overallStats.totalDownloadTasks || 0 }}</div>
-                  <div class="stat-label">下载任务</div>
-                </div>
-              </el-col>
-              <el-col :span="6">
-                <div class="overall-stat-item">
-                  <div class="stat-number">{{ formatFileSize(overallStats.totalUploadedBytes || 0) }}</div>
-                  <div class="stat-label">总上传</div>
-                </div>
-              </el-col>
-              <el-col :span="6">
-                <div class="overall-stat-item">
-                  <div class="stat-number">{{ formatFileSize(overallStats.totalDownloadedBytes || 0) }}</div>
-                  <div class="stat-label">总下载</div>
-                </div>
-              </el-col>
-            </el-row>
+          <div v-else class="flex h-full items-center justify-center">
+            <GEmpty class="py-0" description="暂无统计数据" />
+          </div>
+        </div>
+
+        <div v-if="overallStats">
+          <div class="my-4 h-px bg-gray-100"></div>
+          <div class="grid grid-cols-2 gap-6 md:grid-cols-4">
+            <div class="rounded bg-gray-50 p-3 text-center">
+              <div class="mb-1 text-xl font-semibold text-gray-900">{{ overallStats.totalUploads || 0 }}</div>
+              <div class="text-xs text-gray-500">上传任务</div>
+            </div>
+            <div class="rounded bg-gray-50 p-3 text-center">
+              <div class="mb-1 text-xl font-semibold text-gray-900">{{ overallStats.totalDownloads || 0 }}</div>
+              <div class="text-xs text-gray-500">下载任务</div>
+            </div>
+            <div class="rounded bg-gray-50 p-3 text-center">
+              <div class="mb-1 text-xl font-semibold text-gray-900">{{ formatFileSize(overallStats.totalUploadBytes || 0) }}</div>
+              <div class="text-xs text-gray-500">总上传</div>
+            </div>
+            <div class="rounded bg-gray-50 p-3 text-center">
+              <div class="mb-1 text-xl font-semibold text-gray-900">{{ formatFileSize(overallStats.totalDownloadBytes || 0) }}</div>
+              <div class="text-xs text-gray-500">总下载</div>
+            </div>
           </div>
         </div>
       </div>
+    </div>
 
-      <!-- WebDAV 服务端引导卡片 -->
-      <div class="content-column">
-        <div class="vercel-card section-card webdav-guide-card">
-          <div class="card-header">
-            <h3 class="card-title">
-              <LucideIcon name="HardDrive" size="20" class="title-icon" />
-              WebDAV 服务端
-            </h3>
-            <el-tag size="small" type="info">本地挂载</el-tag>
+    <!-- WebDAV 服务端引导卡片 -->
+    <div class="g-card overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+        <h3 class="flex items-center gap-2 text-base font-semibold text-gray-900">
+          <LucideIcon name="HardDrive" size="20" class="text-gray-500" />
+          WebDAV 服务端
+        </h3>
+        <GTag>本地挂载</GTag>
+      </div>
+      <div class="p-5">
+        <p class="mb-3 mt-0 text-sm leading-relaxed text-gray-600">通过 WebDAV 协议将云端文件挂载到本地，像操作本地文件一样管理云端内容。</p>
+        <div class="flex items-center gap-2 rounded bg-gray-100 px-3 py-2.5">
+          <code class="flex-1 break-all font-mono text-[13px] text-gray-700">http://{{ serverHost }}:{{ serverPort }}/webdav/</code>
+          <button type="button" class="shrink-0 text-gray-500 transition-colors hover:text-gray-900" @click="copyWebDavUrl">
+            <LucideIcon name="Copy" size="14" />
+          </button>
+        </div>
+
+        <div class="my-4 h-px bg-gray-100"></div>
+
+        <div class="space-y-2">
+          <div class="group flex cursor-pointer items-center gap-3 rounded p-3 transition-colors hover:bg-gray-50" @click="showWebDavGuide('windows')">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-light text-link">
+              <LucideIcon name="Monitor" size="20" />
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <span class="text-[15px] font-semibold text-gray-900">Windows</span>
+              <span class="mt-0.5 text-xs text-gray-500">映射网络驱动器</span>
+            </div>
+            <LucideIcon name="ChevronRight" size="16" class="shrink-0 text-gray-400 transition-all group-hover:translate-x-1 group-hover:text-gray-700" />
           </div>
-          <div class="card-body">
-            <div class="webdav-intro">
-              <p class="webdav-desc">通过 WebDAV 协议将云端文件挂载到本地，像操作本地文件一样管理云端内容。</p>
-              <div class="webdav-url">
-                <code>http://{{ serverHost }}:{{ serverPort }}/webdav/</code>
-                <el-button size="small" text @click="copyWebDavUrl">
-                  <LucideIcon name="Copy" size="14" />
-                </el-button>
-              </div>
+
+          <div class="group flex cursor-pointer items-center gap-3 rounded p-3 transition-colors hover:bg-gray-50" @click="showWebDavGuide('macos')">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-700">
+              <LucideIcon name="Laptop" size="20" />
             </div>
-            
-            <el-divider />
-            
-            <div class="webdav-methods">
-              <div class="method-item" @click="showWebDavGuide('windows')">
-                <div class="method-icon windows">
-                  <LucideIcon name="Monitor" size="20" />
-                </div>
-                <div class="method-info">
-                  <span class="method-name">Windows</span>
-                  <span class="method-desc">映射网络驱动器</span>
-                </div>
-                <LucideIcon name="ChevronRight" size="16" class="method-arrow" />
-              </div>
-              
-              <div class="method-item" @click="showWebDavGuide('macos')">
-                <div class="method-icon macos">
-                  <LucideIcon name="Laptop" size="20" />
-                </div>
-                <div class="method-info">
-                  <span class="method-name">macOS</span>
-                  <span class="method-desc">Finder 连接</span>
-                </div>
-                <LucideIcon name="ChevronRight" size="16" class="method-arrow" />
-              </div>
-              
-              <div class="method-item" @click="showWebDavGuide('rclone')">
-                <div class="method-icon rclone">
-                  <LucideIcon name="Terminal" size="20" />
-                </div>
-                <div class="method-info">
-                  <span class="method-name">rclone</span>
-                  <span class="method-desc">命令行挂载</span>
-                </div>
-                <LucideIcon name="ChevronRight" size="16" class="method-arrow" />
-              </div>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <span class="text-[15px] font-semibold text-gray-900">macOS</span>
+              <span class="mt-0.5 text-xs text-gray-500">Finder 连接</span>
             </div>
+            <LucideIcon name="ChevronRight" size="16" class="shrink-0 text-gray-400 transition-all group-hover:translate-x-1 group-hover:text-gray-700" />
+          </div>
+
+          <div class="group flex cursor-pointer items-center gap-3 rounded p-3 transition-colors hover:bg-gray-50" @click="showWebDavGuide('rclone')">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-success-light text-success-text">
+              <LucideIcon name="Terminal" size="20" />
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <span class="text-[15px] font-semibold text-gray-900">rclone</span>
+              <span class="mt-0.5 text-xs text-gray-500">命令行挂载</span>
+            </div>
+            <LucideIcon name="ChevronRight" size="16" class="shrink-0 text-gray-400 transition-all group-hover:translate-x-1 group-hover:text-gray-700" />
           </div>
         </div>
       </div>
     </div>
 
     <!-- WebDAV 使用指南弹窗 -->
-    <el-dialog
-      v-model="webdavGuideVisible"
-      :title="webdavGuideTitle"
-      width="600px"
-      class="vercel-dialog"
-    >
-      <div class="webdav-guide-content">
-        <!-- Windows 指南 -->
-        <div v-if="webdavGuideType === 'windows'" class="guide-section">
-          <h4>方法一：图形界面映射</h4>
-          <ol class="guide-steps">
-            <li>打开"此电脑"，点击顶部菜单"计算机" → "映射网络驱动器"</li>
-            <li>在文件夹栏输入：<code>http://{{ serverHost }}:{{ serverPort }}/webdav/</code></li>
-            <li>勾选"使用其他凭据连接"</li>
-            <li>输入用户名和密码（在系统环境变量中配置）</li>
-            <li>点击"完成"即可挂载</li>
-          </ol>
-          
-          <h4>方法二：命令行快速挂载</h4>
-          <div class="code-block">
-            <pre>net use Z: http://{{ serverHost }}:{{ serverPort }}/webdav/ /user:{{ webdavUsername }} {{ webdavPassword }}</pre>
-            <el-button size="small" text @click="copyCode('windows-cmd')">
-              <LucideIcon name="Copy" size="14" />
-            </el-button>
-          </div>
+    <GDialog v-model="webdavGuideVisible" :title="webdavGuideTitle" width="600px">
+      <!-- Windows 指南 -->
+      <div v-if="webdavGuideType === 'windows'">
+        <h4 class="mb-3 mt-0 text-[15px] font-semibold text-gray-900">方法一：图形界面映射</h4>
+        <ol class="mb-4 mt-0 list-decimal space-y-2 pl-5">
+          <li class="text-sm leading-relaxed text-gray-700">打开"此电脑"，点击顶部菜单"计算机" → "映射网络驱动器"</li>
+          <li class="text-sm leading-relaxed text-gray-700">在文件夹栏输入：<code class="rounded-sm bg-gray-100 px-1.5 py-0.5 font-mono text-[13px] text-gray-900">http://{{ serverHost }}:{{ serverPort }}/webdav/</code></li>
+          <li class="text-sm leading-relaxed text-gray-700">勾选"使用其他凭据连接"</li>
+          <li class="text-sm leading-relaxed text-gray-700">输入用户名和密码（在系统环境变量中配置）</li>
+          <li class="text-sm leading-relaxed text-gray-700">点击"完成"即可挂载</li>
+        </ol>
+
+        <h4 class="mb-3 mt-5 text-[15px] font-semibold text-gray-900">方法二：命令行快速挂载</h4>
+        <div class="relative my-3 rounded-md bg-gray-900 p-4">
+          <pre class="m-0 whitespace-pre-wrap break-all pr-10 font-mono text-[13px] leading-normal text-gray-300">net use Z: http://{{ serverHost }}:{{ serverPort }}/webdav/ /user:{{ webdavUsername }} {{ webdavPassword }}</pre>
+          <button type="button" class="absolute right-2 top-2 text-gray-400 transition-colors hover:text-white" @click="copyCode('windows-cmd')">
+            <LucideIcon name="Copy" size="14" />
+          </button>
+        </div>
+      </div>
+
+      <!-- macOS 指南 -->
+      <div v-if="webdavGuideType === 'macos'">
+        <h4 class="mb-3 mt-0 text-[15px] font-semibold text-gray-900">方法一：Finder 连接</h4>
+        <ol class="mb-4 mt-0 list-decimal space-y-2 pl-5">
+          <li class="text-sm leading-relaxed text-gray-700">打开 Finder，点击顶部菜单"前往" → "连接服务器"</li>
+          <li class="text-sm leading-relaxed text-gray-700">输入服务器地址：<code class="rounded-sm bg-gray-100 px-1.5 py-0.5 font-mono text-[13px] text-gray-900">http://{{ serverHost }}:{{ serverPort }}/webdav/</code></li>
+          <li class="text-sm leading-relaxed text-gray-700">点击"连接"</li>
+          <li class="text-sm leading-relaxed text-gray-700">选择"注册用户"，输入用户名和密码</li>
+          <li class="text-sm leading-relaxed text-gray-700">点击"连接"即可挂载</li>
+        </ol>
+
+        <h4 class="mb-3 mt-5 text-[15px] font-semibold text-gray-900">方法二：命令行挂载</h4>
+        <div class="relative my-3 rounded-md bg-gray-900 p-4">
+          <pre class="m-0 whitespace-pre-wrap break-all pr-10 font-mono text-[13px] leading-normal text-gray-300">mount_webdav -i http://{{ serverHost }}:{{ serverPort }}/webdav/ ~/WebDAV</pre>
+          <button type="button" class="absolute right-2 top-2 text-gray-400 transition-colors hover:text-white" @click="copyCode('macos-cmd')">
+            <LucideIcon name="Copy" size="14" />
+          </button>
+        </div>
+      </div>
+
+      <!-- rclone 指南 -->
+      <div v-if="webdavGuideType === 'rclone'">
+        <h4 class="mb-3 mt-0 text-[15px] font-semibold text-gray-900">配置 rclone</h4>
+        <div class="relative my-3 rounded-md bg-gray-900 p-4">
+          <pre class="m-0 whitespace-pre-wrap break-all pr-10 font-mono text-[13px] leading-normal text-gray-300">rclone config create webdav webdav url=http://{{ serverHost }}:{{ serverPort }}/webdav/ user={{ webdavUsername }} pass={{ webdavPassword }}</pre>
+          <button type="button" class="absolute right-2 top-2 text-gray-400 transition-colors hover:text-white" @click="copyCode('rclone-config')">
+            <LucideIcon name="Copy" size="14" />
+          </button>
         </div>
 
-        <!-- macOS 指南 -->
-        <div v-if="webdavGuideType === 'macos'" class="guide-section">
-          <h4>方法一：Finder 连接</h4>
-          <ol class="guide-steps">
-            <li>打开 Finder，点击顶部菜单"前往" → "连接服务器"</li>
-            <li>输入服务器地址：<code>http://{{ serverHost }}:{{ serverPort }}/webdav/</code></li>
-            <li>点击"连接"</li>
-            <li>选择"注册用户"，输入用户名和密码</li>
-            <li>点击"连接"即可挂载</li>
-          </ol>
-          
-          <h4>方法二：命令行挂载</h4>
-          <div class="code-block">
-            <pre>mount_webdav -i http://{{ serverHost }}:{{ serverPort }}/webdav/ ~/WebDAV</pre>
-            <el-button size="small" text @click="copyCode('macos-cmd')">
-              <LucideIcon name="Copy" size="14" />
-            </el-button>
-          </div>
-        </div>
-
-        <!-- rclone 指南 -->
-        <div v-if="webdavGuideType === 'rclone'" class="guide-section">
-          <h4>配置 rclone</h4>
-          <div class="code-block">
-            <pre>rclone config create webdav webdav url=http://{{ serverHost }}:{{ serverPort }}/webdav/ user={{ webdavUsername }} pass={{ webdavPassword }}</pre>
-            <el-button size="small" text @click="copyCode('rclone-config')">
-              <LucideIcon name="Copy" size="14" />
-            </el-button>
-          </div>
-          
-          <h4>挂载到本地目录</h4>
-          <div class="code-block">
-            <pre># Linux/macOS
+        <h4 class="mb-3 mt-5 text-[15px] font-semibold text-gray-900">挂载到本地目录</h4>
+        <div class="relative my-3 rounded-md bg-gray-900 p-4">
+          <pre class="m-0 whitespace-pre-wrap break-all pr-10 font-mono text-[13px] leading-normal text-gray-300"># Linux/macOS
 rclone mount webdav: /mnt/webdav --daemon
 
 # Windows
 rclone mount webdav: Z: --vfs-cache-mode full</pre>
-            <el-button size="small" text @click="copyCode('rclone-mount')">
-              <LucideIcon name="Copy" size="14" />
-            </el-button>
-          </div>
-          
-          <h4>列出文件测试</h4>
-          <div class="code-block">
-            <pre>rclone ls webdav:</pre>
-            <el-button size="small" text @click="copyCode('rclone-ls')">
-              <LucideIcon name="Copy" size="14" />
-            </el-button>
-          </div>
+          <button type="button" class="absolute right-2 top-2 text-gray-400 transition-colors hover:text-white" @click="copyCode('rclone-mount')">
+            <LucideIcon name="Copy" size="14" />
+          </button>
+        </div>
+
+        <h4 class="mb-3 mt-5 text-[15px] font-semibold text-gray-900">列出文件测试</h4>
+        <div class="relative my-3 rounded-md bg-gray-900 p-4">
+          <pre class="m-0 whitespace-pre-wrap break-all pr-10 font-mono text-[13px] leading-normal text-gray-300">rclone ls webdav:</pre>
+          <button type="button" class="absolute right-2 top-2 text-gray-400 transition-colors hover:text-white" @click="copyCode('rclone-ls')">
+            <LucideIcon name="Copy" size="14" />
+          </button>
         </div>
       </div>
-    </el-dialog>
+    </GDialog>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { toast } from '@/utils/toast'
+import { GButton, GTag, GProgress, GEmpty, GDialog, GTable, GRadioGroup, GRadio } from '@/components/ui'
 import LucideIcon from '@/components/LucideIcon'
 import { syncApi } from '@/api/sync'
 import { videoStrmApi } from '@/api/videoStrm'
@@ -529,6 +541,8 @@ import dayjs from 'dayjs'
 import { formatSize as formatFileSize } from '@/utils/format'
 import { CronExpressionParser } from 'cron-parser'
 import { getBackendBaseUrl } from '@/utils/desktopRuntime'
+import { usePageRefresh } from '@/composables/usePageRefresh'
+import { useNovelDashboardTasks } from '@/composables/useNovelDashboardTasks'
 
 const router = useRouter()
 const loading = ref(false)
@@ -545,9 +559,29 @@ const greeting = computed(() => {
 
 // Data Refs
 const stats = ref({ totalBytes: 0 })
-const activeTasksCount = ref(0)
-const runningTasks = ref([])   // 合并三类运行中进度
-const allTasks = ref([])       // 合并三类任务列表
+const fileTasks = ref([])
+const fileProgress = ref([])
+const { rows: novelTasks, refresh: refreshNovelTasks } = useNovelDashboardTasks()
+const allTasks = computed(() => [...fileTasks.value, ...novelTasks.value])
+const runningTasks = computed(() => [...fileProgress.value, ...novelTasks.value.filter(t => t.status === 'RUNNING')])
+const activeTasksCount = computed(() => runningTasks.value.length)
+const taskFilter = ref('all')
+const isNovelTask = task => ['crawler', 'comic', 'follow'].includes(task._type)
+const taskFilters = computed(() => [
+  { key: 'all', label: '全部', count: allTasks.value.length },
+  { key: 'file', label: '文件', count: fileTasks.value.length },
+  { key: 'crawler', label: '小说采集', count: novelTasks.value.filter(t => t._type === 'crawler').length },
+  { key: 'comic', label: '漫画采集', count: novelTasks.value.filter(t => t._type === 'comic').length },
+  { key: 'follow', label: '追更', count: novelTasks.value.filter(t => t._type === 'follow').length }
+])
+const visibleTasks = computed(() => {
+  if (taskFilter.value === 'all') return allTasks.value
+  if (taskFilter.value === 'file') return fileTasks.value
+  return novelTasks.value.filter(t => t._type === taskFilter.value)
+})
+const openNovelTasks = task => router.push({
+  name: 'NovelCrawler', query: { tab: task._type === 'follow' ? 'follow' : 'tasks' }
+})
 const todayFileCount = ref(0)
 const rateLimitStatus = ref(null)
 const cloud115IssueStatus = ref(null)
@@ -598,7 +632,7 @@ const showWebDavGuide = (type) => {
 const copyWebDavUrl = () => {
   const url = `http://${serverHost.value}:${serverPort.value}/webdav/`
   navigator.clipboard.writeText(url)
-  ElMessage.success('已复制到剪贴板')
+  toast.success('已复制到剪贴板')
 }
 
 const copyCode = (type) => {
@@ -615,7 +649,7 @@ rclone mount webdav: Z: --vfs-cache-mode full`,
   }
   const code = codes[type] || ''
   navigator.clipboard.writeText(code)
-  ElMessage.success('已复制到剪贴板')
+  toast.success('已复制到剪贴板')
 }
 
 let pollingTimer = null
@@ -638,7 +672,7 @@ const fetchAllTasks = async () => {
     const syncTasks = (syncRes.success ? syncRes.data || [] : []).map(t => ({ ...t, _type: 'sync' }))
     const strmTasks = (strmRes.success ? strmRes.data || [] : []).map(t => ({ ...t, _type: 'strm' }))
     const dupTasks  = (dupRes.success  ? dupRes.data  || [] : []).map(t => ({ ...t, _type: 'dup'  }))
-    allTasks.value = [...syncTasks, ...strmTasks, ...dupTasks]
+    fileTasks.value = [...syncTasks, ...strmTasks, ...dupTasks]
   } catch (e) { console.error(e) }
 }
 
@@ -667,8 +701,7 @@ const fetchRunningTasks = async () => {
         totalBytes: item.totalBytes || 0,
         transferredBytes: item.transferredBytes || 0
       }))
-    runningTasks.value = [...syncRunning, ...strmRunning, ...strmProbeRunning, ...clientRunning]
-    activeTasksCount.value = runningTasks.value.length
+    fileProgress.value = [...syncRunning, ...strmRunning, ...strmProbeRunning, ...clientRunning]
   } catch (e) { console.error(e) }
 }
 
@@ -706,17 +739,45 @@ const fetchSystemStatus = async () => {
 const clearRateLimit = async () => {
   try {
     await syncApi.clearRateLimit()
-    ElMessage.success('请求已发送')
+    toast.success('请求已发送')
     fetchSystemStatus()
-  } catch (e) { ElMessage.error('操作失败') }
+  } catch (e) { toast.error('操作失败') }
 }
 
 const clearCloud115Issue = async () => {
   try {
     await syncApi.clearCloud115Issue()
-    ElMessage.success('请求已发送')
+    toast.success('请求已发送')
     fetchSystemStatus()
-  } catch (e) { ElMessage.error('操作失败') }
+  } catch (e) { toast.error('操作失败') }
+}
+
+const captureMainScroll = () => {
+  const main = document.querySelector('main')
+  if (!main) return null
+  return {
+    top: main.scrollTop,
+    distanceFromBottom: main.scrollHeight - main.scrollTop - main.clientHeight
+  }
+}
+
+const restoreMainScroll = (snapshot) => {
+  if (!snapshot) return
+  const main = document.querySelector('main')
+  if (!main) return
+
+  if (snapshot.distanceFromBottom <= 16) {
+    main.scrollTop = main.scrollHeight
+  } else {
+    main.scrollTop = Math.min(snapshot.top, Math.max(0, main.scrollHeight - main.clientHeight))
+  }
+}
+
+const handleStatsGranularityChange = async () => {
+  const snapshot = captureMainScroll()
+  await fetchSyncStats()
+  await nextTick()
+  restoreMainScroll(snapshot)
 }
 
 // 同步统计方法
@@ -727,7 +788,7 @@ const fetchSyncStats = async () => {
       syncApi.getOverallStats()
     ])
     if (statsRes.success) {
-      syncStatsData.value = statsRes.data || []
+      syncStatsData.value = statsRes.data?.timeSeries || []
     }
     if (overallRes.success) {
       overallStats.value = overallRes.data
@@ -743,11 +804,13 @@ const getBarHeight = (bytes) => {
 
 const formatChartDate = (dateStr) => {
   if (!dateStr) return ''
-  const date = dayjs(dateStr)
   if (statsGranularity.value === 'month') {
-    return date.format('MM月')
+    return `${dateStr.slice(5)}月`
   }
-  return date.format('MM-DD')
+  if (statsGranularity.value === 'week') {
+    return `第${dateStr.slice(5)}周`
+  }
+  return dayjs(dateStr).format('MM-DD')
 }
 
 // 网盘空间监控方法
@@ -813,6 +876,7 @@ const refreshAll = async () => {
   await Promise.all([
     fetchStats(),
     fetchAllTasks(),
+    refreshNovelTasks(),
     fetchClientStatus(),
     fetchSpaceInfo(),
     fetchTodayStats(),
@@ -855,9 +919,10 @@ const getPhaseLabel = (phase) => {
 }
 
 const getTaskDotClass = (task) => {
+  if (isNovelTask(task)) return ({ RUNNING: 'running', FAILED: 'error', DISABLED: 'disabled' })[task.status] || 'idle'
   if (task.enabled === false || task.status === 'DISABLED') return 'disabled'
   if (task.status === 'ERROR' || task.status === 'FAILED') return 'error'
-  const isRunning = runningTasks.value.some(r =>
+  const isRunning = fileProgress.value.some(r =>
     r.taskId === task.id || r.taskName === (task.name || task.taskName)
   )
   if (isRunning) return 'running'
@@ -865,9 +930,10 @@ const getTaskDotClass = (task) => {
 }
 
 const getTaskTagType = (task) => {
+  if (isNovelTask(task)) return ({ RUNNING: 'success', FAILED: 'danger', SUCCESS: 'success' })[task.status] || 'info'
   if (task.enabled === false || task.status === 'DISABLED') return 'info'
   if (task.status === 'ERROR' || task.status === 'FAILED') return 'danger'
-  const isRunning = runningTasks.value.some(r =>
+  const isRunning = fileProgress.value.some(r =>
     r.taskId === task.id || r.taskName === (task.name || task.taskName)
   )
   if (isRunning) return 'success'
@@ -875,9 +941,10 @@ const getTaskTagType = (task) => {
 }
 
 const getTaskStatusLabel = (task) => {
+  if (isNovelTask(task)) return task.statusText
   if (task.enabled === false || task.status === 'DISABLED') return '已禁用'
   if (task.status === 'ERROR' || task.status === 'FAILED') return '错误'
-  const isRunning = runningTasks.value.some(r =>
+  const isRunning = fileProgress.value.some(r =>
     r.taskId === task.id || r.taskName === (task.name || task.taskName)
   )
   if (isRunning) return '运行中'
@@ -950,6 +1017,7 @@ const getNextRunTime = (cron) => {
 }
 
 const getTaskMetaText = (task) => {
+  if (isNovelTask(task)) return task.meta
   const parts = []
   const isPaused = task.status === 'PAUSED' || task.enabled === false || task.status === 'DISABLED'
 
@@ -978,6 +1046,9 @@ const getTaskMetaText = (task) => {
 }
 
 const getTaskTypeLabel = (type) => {
+  if (type === 'crawler') return '小说采集'
+  if (type === 'comic') return '漫画采集'
+  if (type === 'follow') return '追更任务'
   if (type === 'sync')  return '文件同步'
   if (type === 'strm')  return '视频Strm'
   if (type === 'dup')   return '文件排重'
@@ -985,6 +1056,8 @@ const getTaskTypeLabel = (type) => {
 }
 
 const getTaskTypeTagType = (type) => {
+  if (type === 'crawler' || type === 'comic') return 'primary'
+  if (type === 'follow') return 'warning'
   if (type === 'sync')  return 'primary'
   if (type === 'strm')  return 'warning'
   if (type === 'dup')   return 'danger'
@@ -993,6 +1066,7 @@ const getTaskTypeTagType = (type) => {
 }
 
 const getRunningTypeLabel = (type) => {
+  if (['crawler', 'comic', 'follow'].includes(type)) return getTaskTypeLabel(type)
   if (type === 'sync')       return '文件同步'
   if (type === 'strm')       return '视频Strm'
   if (type === 'strm-probe') return '视频探针'
@@ -1002,6 +1076,9 @@ const getRunningTypeLabel = (type) => {
 }
 
 // Lifecycle
+// 顶栏刷新：重新拉一遍概览数据（轮询之外的手动触发）
+usePageRefresh(() => refreshAll())
+
 onMounted(() => {
   refreshAll()
   pollingTimer = setInterval(() => {
@@ -1016,816 +1093,12 @@ onUnmounted(() => {
 })
 </script>
 
-<style lang="scss" scoped>
-.dashboard-container {
-  padding: var(--space-5) var(--space-4);
-}
-
-// Header
-.dashboard-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-6);
-
-  .display-hero {
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--gray-900);
-    letter-spacing: -0.02em;
-    line-height: 1.2;
-    margin: 0 0 var(--space-1) 0;
-  }
-
-  .date-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .date-text {
-    color: var(--gray-600);
-    font-size: 0.875rem;
-  }
-
-  .system-mini-info {
-    color: var(--gray-500);
-    font-size: 0.75rem;
-    padding: 2px 10px;
-    background: var(--gray-50);
-    border-radius: 12px;
-    border: var(--shadow-border);
-  }
-
-  .refresh-btn {
-    border-radius: var(--radius-sm);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-}
-
-// Stats Grid - Vercel Design System responsive grid
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: var(--space-4);
-  margin-bottom: var(--space-6);
-
-  @media (max-width: 1280px) {
-    grid-template-columns: repeat(3, 1fr);
-  }
-
-  @media (max-width: 768px) {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  @media (max-width: 480px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-
-  &:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-card);
-  }
-
-  .stat-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-md);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    background: var(--gray-100);
-    color: var(--gray-600);
-    transition: all 0.2s ease;
-
-    // Muted style (default)
-    &.muted {
-      background: var(--gray-100);
-      color: var(--gray-600);
-    }
-
-    // Error state
-    &.error {
-      background: rgba(239, 68, 68, 0.1);
-      color: #ef4444;
-    }
-  }
-
-  .stat-info {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-
-    .stat-label {
-      font-size: 0.8rem;
-      color: var(--gray-500);
-      margin-bottom: 2px;
-      white-space: nowrap;
-    }
-
-    .stat-value {
-      font-size: 1.15rem;
-      font-weight: 600;
-      color: var(--gray-900);
-      white-space: nowrap;
-
-      &.text-warning { color: #d97706; }
-      &.text-error { color: #dc2626; }
-    }
-  }
-}
-
-// Main Content Grid
-.main-content-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-5);
-  align-items: stretch;
-
-  @media (max-width: 1024px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.content-column {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.section-card {
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-
-  .card-header {
-    padding: var(--space-4) var(--space-5);
-    border-bottom: 1px solid var(--gray-100);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-
-    .card-title {
-      font-size: 1rem;
-      font-weight: 600;
-      color: var(--gray-900);
-      margin: 0;
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-
-      .title-icon { color: var(--gray-500); }
-    }
-  }
-
-  .card-body {
-    padding: var(--space-5);
-    flex: 1;
-    overflow: auto;
-
-    &.padding-0 {
-      padding: 0;
-    }
-  }
-}
-
-// All Tasks List
-.task-total-badge {
-  font-size: 0.8rem;
-  color: var(--gray-500);
-}
-
-.task-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.task-list-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--gray-100);
-  transition: background 0.15s ease;
-  gap: var(--space-2);
-
-  &:last-child { border-bottom: none; }
-  &:hover { background: var(--gray-50); }
-
-  .task-left {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-    flex: 1;
-  }
-
-  .task-right {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-  }
-
-  .type-tag {
-    font-size: 0.7rem;
-  }
-
-  .task-status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-
-    &.running {
-      background: #22c55e;
-      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
-      animation: pulse 1.5s infinite;
-    }
-    &.idle { background: var(--gray-500); }
-    &.disabled { background: var(--gray-100); }
-    &.error { background: #ef4444; }
-  }
-
-  .task-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-
-    .task-name {
-      font-size: 0.9rem;
-      font-weight: 500;
-      color: var(--gray-900);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .task-meta {
-      font-size: 0.75rem;
-      color: var(--gray-500);
-      margin-top: 2px;
-    }
-  }
-}
-
-@keyframes pulse {
+<style scoped>
+@keyframes dash-pulse {
   0%, 100% { box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2); }
   50% { box-shadow: 0 0 0 5px rgba(34, 197, 94, 0.1); }
 }
-
-// Vercel Alerts
-.vercel-alert {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  margin-bottom: var(--space-4);
-  border: 1px solid transparent;
-
-  &.vercel-alert-warning {
-    background: #fffbeb;
-    border-color: #fcd34d;
-    .alert-icon { color: #d97706; }
-    .alert-title { color: #92400e; }
-    .alert-desc { color: #b45309; }
-  }
-
-  &.vercel-alert-error {
-    background: #fef2f2;
-    border-color: #fca5a5;
-    .alert-icon { color: #dc2626; }
-    .alert-title { color: #991b1b; }
-    .alert-desc { color: #b91c1c; }
-  }
-
-  .alert-content {
-    flex: 1;
-    .alert-title { font-weight: 600; font-size: 0.9rem; margin-bottom: 2px; }
-    .alert-desc { font-size: 0.82rem; line-height: 1.4; }
-  }
-}
-
-// Running Tasks
-.running-tasks-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.task-progress-item {
-  padding: var(--space-4);
-  background: var(--gray-50);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-
-  &:hover {
-    transform: translateY(-1px);
-    box-shadow: var(--shadow-card);
-  }
-
-  .task-info-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: var(--space-3);
-
-    > .el-tag {
-      flex-shrink: 0;
-      margin-left: var(--space-2);
-    }
-
-    .task-name-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-      flex: 1;
-      margin-right: var(--space-2);
-
-      .type-tag-sm { flex-shrink: 0; font-size: 0.7rem; }
-
-      .task-name {
-        font-weight: 600;
-        color: var(--gray-900);
-        font-size: 0.95rem;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-    }
-  }
-
-  // Vercel Progress Bar
-  .vercel-progress {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin-bottom: var(--space-3);
-
-    :deep(.el-progress) { 
-      flex: 1;
-      
-      .el-progress-bar__outer {
-        background-color: var(--gray-100);
-        border-radius: 4px;
-      }
-      
-      .el-progress-bar__inner {
-        border-radius: 4px;
-        background: linear-gradient(90deg, var(--link-blue), #3898ff);
-      }
-    }
-
-    .progress-text {
-      font-size: 0.875rem;
-      font-weight: 600;
-      color: var(--link-blue);
-      width: 56px;
-      text-align: right;
-      flex-shrink: 0;
-    }
-  }
-
-  .task-meta-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 0.8rem;
-    color: var(--gray-500);
-
-    .meta-item {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      max-width: 55%;
-
-      .label { color: var(--gray-500); }
-
-      .filename {
-        color: var(--gray-600);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-    }
-
-    .meta-stats {
-      display: flex;
-      gap: var(--space-2);
-
-      .stat-pill {
-        background: var(--gray-100);
-        padding: 2px 8px;
-        border-radius: 4px;
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 0.75rem;
-
-        &.speed { 
-          background: rgba(0, 114, 245, 0.1); 
-          color: var(--link-blue); 
-        }
-      }
-    }
-  }
-}
-
-// Empty States
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-10) 0;
-  color: var(--gray-500);
-
-  .empty-icon-wrapper {
-    width: 80px;
-    height: 80px;
-    background: var(--gray-100);
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: var(--space-4);
-    color: var(--gray-500);
-  }
-
-  p {
-    margin: 0;
-    font-size: 0.875rem;
-  }
-}
-
-.empty-list {
-  text-align: center;
-  padding: var(--space-10) var(--space-5);
-  color: var(--gray-500);
-  font-size: 0.875rem;
-}
-
-// 网盘空间监控样式
-.space-info-section {
-  margin-top: 24px;
-  
-  .space-info-table {
-    .account-name {
-      font-weight: 500;
-      color: var(--gray-700);
-    }
-    
-    .provider-with-account {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      
-      .account-name-inline {
-        font-size: 0.875rem;
-        color: var(--gray-700);
-        font-weight: 500;
-      }
-    }
-    
-    .space-progress-inline {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      
-      .usage-text {
-        font-size: 0.75rem;
-        color: var(--gray-500);
-        min-width: 35px;
-      }
-    }
-    
-    .warning-text {
-      font-size: 0.75rem;
-      color: var(--gray-500);
-    }
-    
-    .no-data {
-      color: var(--gray-400);
-    }
-    
-    .size-used {
-      color: var(--color-error);
-      font-weight: 500;
-    }
-    
-    .size-total {
-      color: var(--gray-700);
-      font-weight: 500;
-    }
-    
-    .size-free {
-      color: var(--color-success);
-      font-weight: 500;
-    }
-  }
-}
-
-.client-section {
-  margin-top: 24px;
-}
-
-.client-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.client-list-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--gray-100);
-
-  &:last-child {
-    border-bottom: none;
-  }
-
-  .client-main {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-  }
-}
-
-// 同步统计图表样式
-.stats-chart-section {
-  margin-top: 24px;
-  
-  .chart-controls {
-    margin-left: auto;
-  }
-  
-  .stats-chart {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-around;
-    height: 200px;
-    padding: 20px 0;
-    gap: 8px;
-    
-    .chart-bar-item {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      min-width: 40px;
-      max-width: 80px;
-      
-      .bar-wrapper {
-        display: flex;
-        align-items: flex-end;
-        justify-content: center;
-        gap: 2px;
-        height: 140px;
-        width: 100%;
-        
-        .bar-upload {
-          width: 12px;
-          background: linear-gradient(to top, #10b981, #34d399);
-          border-radius: 2px 2px 0 0;
-          transition: height 0.3s ease;
-          min-height: 2px;
-        }
-        
-        .bar-download {
-          width: 12px;
-          background: linear-gradient(to top, #3b82f6, #60a5fa);
-          border-radius: 2px 2px 0 0;
-          transition: height 0.3s ease;
-          min-height: 2px;
-        }
-      }
-      
-      .bar-label {
-        font-size: 0.75rem;
-        color: var(--gray-500);
-        margin-top: 8px;
-        white-space: nowrap;
-      }
-      
-      .bar-value {
-        font-size: 0.625rem;
-        color: var(--gray-400);
-        margin-top: 2px;
-      }
-    }
-  }
-  
-  .overall-stats {
-    padding: 0 16px 16px;
-    
-    .overall-stat-item {
-      text-align: center;
-      padding: 12px;
-      background: var(--gray-50);
-      border-radius: var(--radius-sm);
-      
-      .stat-number {
-        font-size: 1.25rem;
-        font-weight: 700;
-        color: var(--gray-900);
-        margin-bottom: 4px;
-      }
-      
-      .stat-label {
-        font-size: 0.75rem;
-        color: var(--gray-500);
-      }
-    }
-  }
-}
-
-// WebDAV 引导卡片样式
-.webdav-guide-card {
-  margin-top: var(--space-4);
-  .webdav-intro {
-    .webdav-desc {
-      font-size: 0.875rem;
-      color: var(--gray-600);
-      margin: 0 0 12px 0;
-      line-height: 1.5;
-    }
-    
-    .webdav-url {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 12px;
-      background: var(--gray-100);
-      border-radius: var(--radius-sm);
-      
-      code {
-        flex: 1;
-        font-family: monospace;
-        font-size: 0.8125rem;
-        color: var(--gray-700);
-        word-break: break-all;
-      }
-      
-      .el-button {
-        flex-shrink: 0;
-      }
-    }
-  }
-  
-  .webdav-methods {
-    .method-item {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 12px;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      transition: all var(--transition-fast);
-      margin-bottom: 8px;
-      
-      &:last-child {
-        margin-bottom: 0;
-      }
-      
-      &:hover {
-        background: var(--gray-50);
-        
-        .method-arrow {
-          transform: translateX(4px);
-          color: var(--gray-700);
-        }
-      }
-      
-      .method-icon {
-        width: 40px;
-        height: 40px;
-        border-radius: var(--radius-md);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        
-        &.windows {
-          background: rgba(0, 120, 212, 0.1);
-          color: #0078D4;
-        }
-        
-        &.macos {
-          background: rgba(0, 0, 0, 0.08);
-          color: #333;
-        }
-        
-        &.rclone {
-          background: rgba(102, 187, 106, 0.1);
-          color: #66BB6A;
-        }
-      }
-      
-      .method-info {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        
-        .method-name {
-          font-size: 0.9375rem;
-          font-weight: 600;
-          color: var(--gray-900);
-        }
-        
-        .method-desc {
-          font-size: 0.75rem;
-          color: var(--gray-500);
-          margin-top: 2px;
-        }
-      }
-      
-      .method-arrow {
-        color: var(--gray-400);
-        transition: all var(--transition-fast);
-      }
-    }
-  }
-}
-
-// WebDAV 指南弹窗样式
-.webdav-guide-content {
-  .guide-section {
-    h4 {
-      font-size: 0.9375rem;
-      font-weight: 600;
-      color: var(--gray-900);
-      margin: 20px 0 12px 0;
-      
-      &:first-child {
-        margin-top: 0;
-      }
-    }
-    
-    .guide-steps {
-      padding-left: 20px;
-      margin: 0 0 16px 0;
-      
-      li {
-        font-size: 0.875rem;
-        color: var(--gray-700);
-        line-height: 1.6;
-        margin-bottom: 8px;
-        
-        code {
-          background: var(--gray-100);
-          padding: 2px 6px;
-          border-radius: 4px;
-          font-family: monospace;
-          font-size: 0.8125rem;
-          color: var(--gray-900);
-        }
-      }
-    }
-    
-    .code-block {
-      position: relative;
-      background: var(--gray-900);
-      border-radius: var(--radius-md);
-      padding: 16px;
-      margin: 12px 0;
-      
-      pre {
-        margin: 0;
-        color: var(--gray-300);
-        font-family: monospace;
-        font-size: 0.8125rem;
-        line-height: 1.5;
-        white-space: pre-wrap;
-        word-break: break-all;
-        padding-right: 40px;
-      }
-      
-      .el-button {
-        position: absolute;
-        top: 8px;
-        right: 8px;
-        color: var(--gray-400);
-        
-        &:hover {
-          color: var(--pure-white);
-        }
-      }
-    }
-  }
+.dot-running {
+  animation: dash-pulse 1.5s infinite;
 }
 </style>

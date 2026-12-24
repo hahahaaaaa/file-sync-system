@@ -33,6 +33,7 @@ type Profile struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	CDPURL string `json:"cdp_url"`
+	Proxy  string `json:"proxy"`
 }
 
 type ProfileStatus struct {
@@ -51,13 +52,35 @@ func NewManagerClient(cfg config.Config) *ManagerClient {
 	}
 }
 
-func (c *ManagerClient) EnsureProfile(ctx context.Context, cfg config.Config, bundle SessionBundle, siteCode, profileID string) (Profile, error) {
+// EnsureProfile 打开（或创建）任务使用的 CloakBrowser Profile，并把「有效代理」同步进去。
+//
+// proxyOverride 是后端 runtime-config 解析出的有效代理（可能含认证信息），空字符串表示直连。
+// CloakBrowser 的代理是 Profile 属性，仅写 _http_proxy 不会改变浏览器出口，所以每次启动前
+// 都必须按有效代理覆盖；直连时把 Profile 代理清空（§A7.3）。
+func (c *ManagerClient) EnsureProfile(ctx context.Context, cfg config.Config, bundle SessionBundle, siteCode, profileID, proxyOverride string) (Profile, error) {
+	proxyOverride = strings.TrimSpace(proxyOverride)
 	profileName := ProfileName(cfg, bundle, siteCode, profileID)
-	payload := ProfilePayload(cfg, bundle, siteCode, profileID)
+	payload := ProfilePayload(cfg, bundle, siteCode, profileID, proxyOverride)
 
-	profile, found, err := c.FindProfile(ctx, profileName)
+	// 任务里选择的是 CloakBrowser 现有 profile（ID 或完整 name）时，直接使用它，
+	// 不再按 crawler-<site>-<profile> 规则拼名字。
+	profile, exactFound, err := c.FindProfileByRef(ctx, profileID)
 	if err != nil {
 		return Profile{}, err
+	}
+	found := exactFound
+	if !found {
+		profile, found, err = c.FindProfile(ctx, profileName)
+		if err != nil {
+			return Profile{}, err
+		}
+	}
+	if !found {
+		// 复用同一站点下已存在的 profile（例如 crawler-sis001-sis001-main）：
+		// 新建的 profile 没有原来的指纹/Cloudflare Cookie，抓取会被直接拦，而且会越堆越多。
+		if existing, ok, listErr := c.FindSiteProfile(ctx, cfg, bundle, siteCode); listErr == nil && ok {
+			profile, found = existing, true
+		}
 	}
 	if !found {
 		profile, err = c.CreateProfile(ctx, payload)
@@ -69,15 +92,37 @@ func (c *ManagerClient) EnsureProfile(ctx context.Context, cfg config.Config, bu
 		return Profile{}, fmt.Errorf("CloakBrowser Manager profile missing id: %s", profileName)
 	}
 
-	if strings.ToLower(profile.Status) == "running" {
+	running := strings.EqualFold(profile.Status, "running")
+	// 动手改代理之前先确认：共享会话 Profile 正在被其它任务使用且代理不一致时，
+	// 改它会同时影响另一个任务并可能丢登录态，只能让当前任务明确失败。
+	if !c.proxyMatches(profile.Proxy, proxyOverride) {
+		dedicated := c.isTaskProfile(cfg, siteCode, profile.Name)
+		if running && !dedicated {
+			return Profile{}, fmt.Errorf(
+				"会话 Profile %s 的代理与任务有效代理不一致（Profile=%q，有效=%q），且该 Profile 正在运行；"+
+					"请先在同一个站点统一代理，或改用任务专用 Profile", profile.Name, profile.Proxy, proxyOverride)
+		}
+		if running {
+			if err := c.StopProfile(ctx, profile.ID); err != nil {
+				return Profile{}, fmt.Errorf("切换 Profile 代理需要先停止运行中的 Profile %s: %w", profile.Name, err)
+			}
+			sleep(ctx, 2*time.Second)
+			profile.Status = "stopped"
+		}
+		// 只提交 proxy 字段，避免用任务侧 UA/时区覆盖已有 Profile 的登录态与指纹。
+		if err := c.UpdateProfile(ctx, profile.ID, map[string]any{"proxy": proxyOverride}); err != nil {
+			return Profile{}, fmt.Errorf("同步 CloakBrowser Profile 代理失败（Profile=%s，有效代理=%q）: %w",
+				profile.Name, proxyOverride, err)
+		}
+		profile.Proxy = proxyOverride
+	}
+
+	if running {
 		refreshed, err := c.GetProfile(ctx, profile.ID)
 		if err == nil && refreshed.ID != "" {
 			profile = refreshed
 		}
 	} else {
-		if err := c.UpdateProfile(ctx, profile.ID, payload); err != nil {
-			return Profile{}, err
-		}
 		launched, err := c.LaunchProfile(ctx, profile.ID)
 		if err != nil {
 			return Profile{}, err
@@ -96,6 +141,17 @@ func (c *ManagerClient) EnsureProfile(ctx context.Context, cfg config.Config, bu
 	return profile, nil
 }
 
+func (c *ManagerClient) proxyMatches(current, want string) bool {
+	return strings.TrimSpace(current) == strings.TrimSpace(want)
+}
+
+// isTaskProfile 判断是否为任务专用 Profile（crawler-<site>-task-<id>）；共享会话 Profile 不属于任务专用。
+func (c *ManagerClient) isTaskProfile(cfg config.Config, siteCode, name string) bool {
+	prefix := fmt.Sprintf("%s-%s-task-",
+		safeName(firstNonEmpty(cfg.CloakManagerProfilePrefix, "crawler")),
+		safeName(firstNonEmpty(siteCode, "default")))
+	return strings.HasPrefix(name, prefix)
+}
 func (c *ManagerClient) FindProfile(ctx context.Context, name string) (Profile, bool, error) {
 	var profiles []Profile
 	if err := c.requestJSON(ctx, http.MethodGet, "/api/profiles", nil, &profiles, http.StatusOK); err != nil {
@@ -109,6 +165,52 @@ func (c *ManagerClient) FindProfile(ctx context.Context, name string) (Profile, 
 	return Profile{}, false, nil
 }
 
+// FindProfileByRef 按 Manager profile ID 或完整 name 精确查找；用于任务里直接选择现有浏览器会话。
+func (c *ManagerClient) FindProfileByRef(ctx context.Context, ref string) (Profile, bool, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return Profile{}, false, nil
+	}
+	var profiles []Profile
+	if err := c.requestJSON(ctx, http.MethodGet, "/api/profiles", nil, &profiles, http.StatusOK); err != nil {
+		return Profile{}, false, err
+	}
+	for _, profile := range profiles {
+		if profile.ID == ref || profile.Name == ref {
+			return profile, true, nil
+		}
+	}
+	return Profile{}, false, nil
+}
+
+// FindSiteProfile 找同一站点下已存在的 profile，优先已在运行的。
+func (c *ManagerClient) FindSiteProfile(ctx context.Context, cfg config.Config, bundle SessionBundle, siteCode string) (Profile, bool, error) {
+	var profiles []Profile
+	if err := c.requestJSON(ctx, http.MethodGet, "/api/profiles", nil, &profiles, http.StatusOK); err != nil {
+		return Profile{}, false, err
+	}
+	prefix := fmt.Sprintf("%s-%s-",
+		safeName(firstNonEmpty(cfg.CloakManagerProfilePrefix, "crawler")),
+		safeName(firstNonEmpty(siteCode, bundle.SiteCode, "default")))
+	var fallback *Profile
+	for index := range profiles {
+		profile := profiles[index]
+		if !strings.HasPrefix(profile.Name, prefix) {
+			continue
+		}
+		if strings.EqualFold(profile.Status, "running") {
+			return profile, true, nil
+		}
+		if fallback == nil {
+			copied := profile
+			fallback = &copied
+		}
+	}
+	if fallback != nil {
+		return *fallback, true, nil
+	}
+	return Profile{}, false, nil
+}
 func (c *ManagerClient) CreateProfile(ctx context.Context, payload map[string]any) (Profile, error) {
 	var profile Profile
 	err := c.requestJSON(ctx, http.MethodPost, "/api/profiles", payload, &profile, http.StatusOK, http.StatusCreated)
@@ -224,33 +326,28 @@ func (c *ManagerClient) requestJSON(ctx context.Context, method, path string, pa
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-func ProfilePayload(cfg config.Config, bundle SessionBundle, siteCode, profileID string) map[string]any {
+func ProfilePayload(cfg config.Config, bundle SessionBundle, siteCode, profileID, proxyOverride string) map[string]any {
+	// 只发送 Manager ProfileCreate / ProfileUpdate schema 里存在的字段：
+	// schema 是 additionalProperties=false，多带 headless / platform / user_agent 等旧字段会直接 422。
 	payload := map[string]any{
 		"name":           ProfileName(cfg, bundle, siteCode, profileID),
-		"platform":       cloakPlatform(cfg.CloakPlatform),
-		"headless":       false,
+		"gpu_family":     cloakGPUFamiry(cfg.CloakGPUVendor),
 		"geoip":          cfg.CloakGeoIP,
 		"clipboard_sync": true,
 		"auto_launch":    false,
 		"humanize":       true,
 		"human_preset":   "careful",
 	}
-	if headless, ok := optionalBool(cfg.CloakHeadless); ok {
-		payload["headless"] = headless
-	}
 	if seed := FingerprintSeed(cfg, bundle, siteCode, profileID); seed > 0 {
 		payload["fingerprint_seed"] = seed
 	}
 	optional := map[string]any{
-		"proxy":                cfg.CloakProxy,
-		"timezone":             firstNonEmpty(cfg.CloakTimezone, bundle.Timezone),
-		"locale":               cloakLocale(cfg, bundle),
-		"user_agent":           firstNonEmpty(bundle.UserAgent, bundle.Payload.Headers["User-Agent"], bundle.Payload.Headers["userAgent"]),
-		"screen_width":         positiveInt(cfg.CloakScreenWidth),
-		"screen_height":        positiveInt(cfg.CloakScreenHeight),
-		"gpu_vendor":           cfg.CloakGPUVendor,
-		"gpu_renderer":         cfg.CloakGPURenderer,
-		"hardware_concurrency": positiveInt(cfg.CloakHardwareConcurrency),
+		// 代理只来自后端下发的有效代理（空表示直连，不写该字段，由 EnsureProfile 清空）。
+		"proxy":         proxyOverride,
+		"timezone":      firstNonEmpty(cfg.CloakTimezone, bundle.Timezone),
+		"locale":        cloakLocale(cfg, bundle),
+		"screen_width":  positiveInt(cfg.CloakScreenWidth),
+		"screen_height": positiveInt(cfg.CloakScreenHeight),
 	}
 	for key, value := range optional {
 		if isPresent(value) {
@@ -258,6 +355,16 @@ func ProfilePayload(cfg config.Config, bundle SessionBundle, siteCode, profileID
 		}
 	}
 	return payload
+}
+
+// cloakGPUFamiry 把历史配置值收敛到 Manager 的枚举（auto / nvidia / intel）。
+func cloakGPUFamiry(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "nvidia", "intel":
+		return strings.ToLower(strings.TrimSpace(value))
+	default:
+		return "auto"
+	}
 }
 
 func ProfileName(cfg config.Config, bundle SessionBundle, siteCode, profileID string) string {

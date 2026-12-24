@@ -24,6 +24,8 @@ public class NovelArticleSaveRequest {
     private String coverHash;
     private String status;
     private Long wordCount;
+    /** 肉量百分比（0-100）。 */
+    private Double pornRate;
     private String contentText;
     private String contentHtml;
     private String contentMarkdown;

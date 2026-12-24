@@ -1,12 +1,14 @@
 package com.synccloud.filesync.exception;
 
 import com.synccloud.filesync.dto.ApiResponse;
+import com.synccloud.filesync.reader.service.ReaderEngineException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -45,12 +47,55 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * G25/G36: reader 引擎错误码必须透传到前端（BLOCKED / AUTH / PROFILE_* / ENGINE_TIMEOUT）。
+     */
+    @ExceptionHandler(ReaderEngineException.class)
+    public ResponseEntity<ApiResponse<Void>> handleReaderEngineException(ReaderEngineException e, HttpServletRequest request) {
+        log.warn("reader 引擎请求失败 [{}] code={} message={}", request.getRequestURI(), e.getErrorCode(), e.getMessage());
+        return json(ApiResponse.error(e.getMessage(), e.getErrorCode()), HttpStatus.OK);
+    }
+
+    /**
      * 处理运行时异常 (兜底业务异常)
      */
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<ApiResponse<Void>> handleRuntimeException(RuntimeException e, HttpServletRequest request) {
         log.error("未预期的运行时异常 [{}]", request.getRequestURI(), e);
         return json(ApiResponse.error("系统内部错误"), HttpStatus.OK);
+    }
+
+    /**
+     * 防御：路径变量类型不匹配（典型是前端拿到失效路由参数后请求 {@code /novels/NaN/reading-progress}）。
+     * 这类请求是调用方数据问题，记 warn + 返回 400，不要落到「未预期的运行时异常」里污染 ERROR 日志。
+     */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodArgumentTypeMismatch(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException e, HttpServletRequest request) {
+        log.warn("路径参数类型不匹配 [{}] name={} value={}", request.getRequestURI(), e.getName(), e.getValue());
+        return json(ApiResponse.error("路径参数格式错误: " + e.getName() + "=" + e.getValue(), "400"),
+                HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * 处理请求体无法解析（JSON 语法错误、字段类型不符、单个字符串超过 Jackson 上限等）。
+     * 这类错误属于调用方数据问题，返回 400 让爬虫把它记为该条失败，而不是笼统的「系统内部错误」。
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(HttpMessageNotReadableException e, HttpServletRequest request) {
+        log.warn("请求体解析失败 [{}]: {}", request.getRequestURI(), e.getMessage());
+        return json(ApiResponse.error("请求体解析失败: " + rootCauseMessage(e), "400"), HttpStatus.BAD_REQUEST);
+    }
+
+    private static String rootCauseMessage(Throwable error) {
+        Throwable cause = error;
+        while (cause.getCause() != null && cause.getCause() != cause) {
+            cause = cause.getCause();
+        }
+        String message = cause.getMessage();
+        if (message == null || message.isBlank()) {
+            message = cause.getClass().getSimpleName();
+        }
+        return message.length() > 500 ? message.substring(0, 500) : message;
     }
 
     /**

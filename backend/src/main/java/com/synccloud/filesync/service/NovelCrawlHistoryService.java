@@ -23,6 +23,37 @@ public class NovelCrawlHistoryService {
         repository.save(history);
     }
 
+    /**
+     * 记录一次阅读（阅读器打开/翻章）。同一本书 10 分钟内只留一条，
+     * 避免进度每 5 秒保存一次就把历史记录刷满。
+     */
+    @Transactional
+    public void recordReading(Long articleId, Long chapterId, String chapterTitle, Integer chapterNo,
+                              String articleTitle, String siteCode, String sourceUrl) {
+        if (articleId == null) {
+            return;
+        }
+        if (repository.existsBySourceAndArticleIdAndOperationTimeAfter(
+                SOURCE_NOVEL_READ, articleId, LocalDateTime.now().minusMinutes(READ_THROTTLE_MINUTES))) {
+            return;
+        }
+        repository.save(NovelCrawlHistory.builder()
+                .source(SOURCE_NOVEL_READ)
+                .operationType("READ_CHAPTER")
+                .status("SUCCESS")
+                .articleId(articleId)
+                .chapterId(chapterId)
+                .siteCode(siteCode)
+                .sourceUrl(sourceUrl)
+                .title(articleTitle)
+                .chapterTitle(chapterTitle)
+                .chapterNo(chapterNo)
+                .build());
+    }
+
+    public static final String SOURCE_NOVEL_READ = "NOVEL_READ";
+    private static final long READ_THROTTLE_MINUTES = 10;
+
     public Page<NovelCrawlHistory> search(String source, Long taskId,
                                            String operationType, String status,
                                            Pageable pageable) {

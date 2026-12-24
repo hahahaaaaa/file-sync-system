@@ -102,6 +102,8 @@ class NovelReadingProgressServiceTest {
     }
 
     private NovelReadingProgressService createService() {
-        return new NovelReadingProgressService(progressRepository, articleRepository, chapterRepository);
+        return new NovelReadingProgressService(progressRepository, articleRepository, chapterRepository,
+                new com.synccloud.filesync.service.NovelCrawlHistoryService(
+                        org.mockito.Mockito.mock(com.synccloud.filesync.repository.NovelCrawlHistoryRepository.class)));
     }
 }

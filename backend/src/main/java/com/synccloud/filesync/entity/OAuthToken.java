@@ -73,6 +73,12 @@ public class OAuthToken {
     public boolean isExpired() {
         return expiresAt != null && LocalDateTime.now().isAfter(expiresAt);
     }
+
+    public boolean needs115Reauth() {
+        return (provider == null || provider == StorageProvider.CLOUD115)
+                && (Boolean.TRUE.equals(requiresReauth)
+                    || (isExpired() && (refreshToken == null || refreshToken.isBlank())));
+    }
     
     public boolean needsRefresh(int minutesBefore) {
         if (expiresAt == null) return true;

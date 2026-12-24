@@ -1,0 +1,5 @@
+# 现网历史库存在已移除的 V9 和校验值不同的 V12（部署记录 §18.2 / §19.1）。
+# 保持原 Docker 部署行为，历史库完成对账后移除此覆盖。
+spring:
+  flyway:
+    validate-on-migrate: false

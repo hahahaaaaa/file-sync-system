@@ -14,10 +14,13 @@ import java.util.stream.Collectors;
 /**
  * 文件传输进度控制器
  * 提供查询、管理断点续传的API
+ *
+ * <p>应用已配置 {@code server.servlet.context-path=/api}，这里不能再写 /api 前缀，
+ * 否则实际路径变成 {@code /api/api/transfer/...}（2026-12-02 修复）。</p>
  */
 @Slf4j
 @RestController
-@RequestMapping("/api/transfer")
+@RequestMapping("/transfer")
 @RequiredArgsConstructor
 public class TransferProgressController {
     

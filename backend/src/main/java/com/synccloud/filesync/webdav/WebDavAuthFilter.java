@@ -29,7 +29,15 @@ public class WebDavAuthFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
 
         String path = request.getRequestURI();
-        if (!path.contains("/webdav") || path.contains("/webdav/config")) {
+        // 只认 WebDAV 服务端自身的 /webdav、/webdav/** 前缀。
+        // 旧写法 path.contains("/webdav") 会把 /api/reader/backup/webdav* 这类只是名字里
+        // 带 webdav 的业务接口也拦下来要 Basic 认证，导致 Reader「WebDAV 备份」返回 401。
+        // contextPath 配置为 /api，先剥掉再判断，避免误伤 /api/reader/... 等接口。
+        String contextPath = request.getContextPath();
+        String relative = (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath))
+                ? path.substring(contextPath.length()) : path;
+        boolean webDavEndpoint = relative.equals("/webdav") || relative.startsWith("/webdav/");
+        if (!webDavEndpoint || relative.startsWith("/webdav/config")) {
             filterChain.doFilter(request, response);
             return;
         }

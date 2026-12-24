@@ -10,6 +10,7 @@ import com.synccloud.filesync.dto.NovelChapterSaveRequest;
 import com.synccloud.filesync.dto.NovelImportItemResultDTO;
 import com.synccloud.filesync.dto.NovelImportResultDTO;
 import com.synccloud.filesync.exception.BusinessException;
+import com.synccloud.filesync.util.NovelChapterTitles;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -26,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -35,9 +35,6 @@ public class NovelImportService {
     private static final String DEFAULT_SITE_CODE = "import";
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
-    private static final Pattern CHAPTER_TITLE_PATTERN = Pattern.compile(
-            "^(序章|楔子|终章|尾声|后记|番外(?:[\\s:：、-].*)?|第[\\p{IsHan}零〇两一二三四五六七八九十百千万0-9]+[章节回卷集部篇](?:[\\s:：、-].*)?|Chapter\\s+\\d+.*|\\d{1,4}[\\.、]\\s*\\S.{0,80})$",
-            Pattern.CASE_INSENSITIVE);
 
     private final NovelArticleService articleService;
     private final ObjectMapper crawlerObjectMapper;
@@ -488,13 +485,11 @@ public class NovelImportService {
     }
 
     private String cleanChapterTitle(String line) {
-        return line == null ? "" : line.trim().replaceFirst("^#{1,6}\\s+", "").trim();
+        return NovelChapterTitles.cleanHeading(line);
     }
 
     private boolean isChapterTitle(String title) {
-        return title != null
-                && title.length() <= 120
-                && CHAPTER_TITLE_PATTERN.matcher(title).matches();
+        return NovelChapterTitles.isChapterTitle(title);
     }
 
     private String firstNonBlankLine(String[] lines) {

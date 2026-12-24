@@ -13,10 +13,10 @@ services:
     environment:
       POSTGRES_DB: ${PG_DATABASE:-filesync}
       POSTGRES_USER: ${PG_USERNAME:-filesync}
-      POSTGRES_PASSWORD: ${PG_PASSWORD:-}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?Set PG_PASSWORD in .env}
       TZ: Asia/Shanghai
     ports:
-      - "${PG_PORT:-5432}:5432"
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
     volumes:
       - file-sync-postgres-data:/var/lib/postgresql
     healthcheck:
@@ -33,53 +33,55 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--protected-mode", "no"]
     restart: unless-stopped
     logging: *default-logging
+    environment:
+      TZ: Asia/Shanghai
     volumes:
       - file-sync-redis-data:/data
     networks:
       - filesync-network
 
-  # crawler-browser:
-  #   build:
-  #     context: ./crawler-browser
-  #     dockerfile: Dockerfile
-  #   image: file-sync-crawler-browser:latest
-  #   container_name: crawler-browser
-  #   restart: unless-stopped
-  #   ports:
-  #     - "7900:7900"
-  #   environment:
-  #     CRAWLER_VNC_PASSWORD: ${CRAWLER_VNC_PASSWORD:-b4960150}
-  #     CRAWLER_BROWSER_START_URL: ${CRAWLER_BROWSER_START_URL:-about:blank}
-  #     TZ: Asia/Shanghai
-  #     http_proxy: http://<proxy-ip>:10808
-  #     https_proxy: http://<proxy-ip>:10808
-  #   volumes:
-  #     - ./data/crawler/browser-profile:/browser/profile
-  #   networks:
-  #     - filesync-network
 
   cloakbrowser-manager:
+    # 注意：Manager 是独立镜像 cloakbrowser-manager；cloakhq/cloakbrowser 只是 Python SDK，
+    # 用它启动会立即退出（容器反复重启并残留 /tmp/.X99-lock）。
     image: cloakhq/cloakbrowser-manager:latest
     container_name: cloakbrowser-manager
     restart: unless-stopped
     logging: *default-logging
     ports:
-      # CloakBrowser Manager Web UI/API；宿主机访问 http://<server-ip>:8081
-      - "${CRAWLER_CLOAK_MANAGER_PORT:-8088}:8080"
+      - "127.0.0.1:${CRAWLER_CLOAK_MANAGER_PORT:-8088}:8080"
     environment:
-      # 可选：Manager API/UI 鉴权 token；设置后 worker 会用 Bearer token 调用 API
-      AUTH_TOKEN: ${CRAWLER_CLOAK_MANAGER_TOKEN:-}
+      AUTH_TOKEN: ""
       TZ: Asia/Shanghai
+      # 授权密钥只放服务器 .env，不要写进仓库
+      CLOAKBROWSER_LICENSE_KEY: ${CLOAKBROWSER_LICENSE_KEY:-}
     volumes:
+
+      - ./crawler-browser/cloak-manager/main.py:/app/backend/main.py:ro
       - cloakbrowser-manager-data:/data
+      - cloakbrowser-manager-cache:/root/.cloakbrowser
+    networks:
+      - filesync-network
+
+  crawler-x11-click:
+    image: ghcr.io/hahahaaaaa/file-sync-system/crawler-x11-click:${FSS_IMAGE_TAG:-latest}
+    container_name: crawler-x11-click
+    profiles: ["x11-click"]
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      - cloakbrowser-manager
+    environment:
+      TZ: Asia/Shanghai
+      MANAGER_URL: http://cloakbrowser-manager:8080
+      MANAGER_TOKEN: ""
+      CHROME_HEIGHT: ${CRAWLER_X11_CHROME_HEIGHT:-131}
+    pid: "container:cloakbrowser-manager"
     networks:
       - filesync-network
 
   novel-crawler-worker:
-    build:
-      context: ./crawler-worker-go
-      dockerfile: Dockerfile
-    image: file-sync-crawler-worker:latest
+    image: ghcr.io/hahahaaaaa/file-sync-system/crawler-worker:${FSS_IMAGE_TAG:-latest}
     container_name: novel-crawler-worker
     restart: unless-stopped
     logging: *default-logging
@@ -87,12 +89,11 @@ services:
       - file-sync-redis
       - cloakbrowser-manager
     environment:
+      # 所有容器统一时区；worker 的 profile timezone 常量与这里保持一致
+      TZ: Asia/Shanghai
       # 后端与队列
       CRAWLER_BACKEND_BASE_URL: ${CRAWLER_BACKEND_BASE_URL:-http://file-sync-system:8080/api}
       CRAWLER_REDIS_URL: ${CRAWLER_REDIS_URL:-redis://file-sync-redis:6379/0}
-      CRAWLER_TASK_STREAM: ${CRAWLER_TASK_STREAM:-crawler:tasks}
-      CRAWLER_CONSUMER_GROUP: ${CRAWLER_CONSUMER_GROUP:-crawler-workers}
-      CRAWLER_CHECKPOINT_PREFIX: ${CRAWLER_CHECKPOINT_PREFIX:-crawler:task}
       CRAWLER_PENDING_CLAIM_IDLE_MS: ${CRAWLER_PENDING_CLAIM_IDLE_MS:-1000}
       CRAWLER_PENDING_CLAIM_COUNT: ${CRAWLER_PENDING_CLAIM_COUNT:-5}
       CRAWLER_TASK_LOCK_TTL_MS: ${CRAWLER_TASK_LOCK_TTL_MS:-300000}
@@ -102,55 +103,65 @@ services:
       CRAWLER_DETAIL_CONCURRENCY: ${CRAWLER_DETAIL_CONCURRENCY:-1}
       CRAWLER_STREAM_READ_COUNT: ${CRAWLER_STREAM_READ_COUNT:-5}
 
-      # 浏览器引擎：Go worker 当前仅支持 CloakBrowser Manager
-      CRAWLER_BROWSER_ENGINE: ${CRAWLER_BROWSER_ENGINE:-cloak-manager}
-      CRAWLER_CLOAK_MANAGER_URL: ${CRAWLER_CLOAK_MANAGER_URL:-http://cloakbrowser-manager:8080}
-      CRAWLER_CLOAK_MANAGER_TOKEN: ${CRAWLER_CLOAK_MANAGER_TOKEN:-}
-      CRAWLER_CLOAK_MANAGER_PROFILE_PREFIX: ${CRAWLER_CLOAK_MANAGER_PROFILE_PREFIX:-crawler}
-      CRAWLER_CLOAK_MANAGER_LAUNCH_TIMEOUT_SECONDS: ${CRAWLER_CLOAK_MANAGER_LAUNCH_TIMEOUT_SECONDS:-60}
-      CRAWLER_REQUIRE_CDP: ${CRAWLER_REQUIRE_CDP:-true}
-
-      # CloakBrowser profile 指纹；按站点/profile 默认生成稳定 fingerprint seed
-      CRAWLER_CLOAK_FINGERPRINT: ${CRAWLER_CLOAK_FINGERPRINT:-}
-      CRAWLER_CLOAK_FINGERPRINT_SCOPE: ${CRAWLER_CLOAK_FINGERPRINT_SCOPE:-profile}
-      CRAWLER_CLOAK_TIMEZONE: ${CRAWLER_CLOAK_TIMEZONE:-Asia/Shanghai}
-      CRAWLER_CLOAK_LOCALE: ${CRAWLER_CLOAK_LOCALE:-zh-CN}
-      CRAWLER_CLOAK_PLATFORM: ${CRAWLER_CLOAK_PLATFORM:-windows}
-      CRAWLER_CLOAK_SCREEN_WIDTH: ${CRAWLER_CLOAK_SCREEN_WIDTH:-1920}
-      CRAWLER_CLOAK_SCREEN_HEIGHT: ${CRAWLER_CLOAK_SCREEN_HEIGHT:-1080}
-      CRAWLER_CLOAK_GPU_VENDOR: ${CRAWLER_CLOAK_GPU_VENDOR:-}
-      CRAWLER_CLOAK_GPU_RENDERER: ${CRAWLER_CLOAK_GPU_RENDERER:-}
-      CRAWLER_CLOAK_HARDWARE_CONCURRENCY: ${CRAWLER_CLOAK_HARDWARE_CONCURRENCY:-}
-      CRAWLER_CLOAK_HEADLESS: ${CRAWLER_CLOAK_HEADLESS:-false}
-      CRAWLER_CLOAK_PROXY: ${CRAWLER_CLOAK_PROXY:-}
-      CRAWLER_CLOAK_GEOIP: ${CRAWLER_CLOAK_GEOIP:-false}
-
-      # 采集与验证恢复
       CRAWLER_REQUEST_DELAY_SECONDS: ${CRAWLER_REQUEST_DELAY_SECONDS:-1.5}
       CRAWLER_MAX_DETAIL_PER_TASK: ${CRAWLER_MAX_DETAIL_PER_TASK:-0}
-      CRAWLER_UAA_CONTENT_READ_DELAY_SECONDS: ${CRAWLER_UAA_CONTENT_READ_DELAY_SECONDS:-30}
-      CRAWLER_UAA_CONTENT_READ_DELAY_JITTER_SECONDS: ${CRAWLER_UAA_CONTENT_READ_DELAY_JITTER_SECONDS:-2}
-      CRAWLER_VERIFICATION_AUTO_ATTEMPTS: ${CRAWLER_VERIFICATION_AUTO_ATTEMPTS:-3}
+      CRAWLER_UAA_API_VIEWID_NOVELS: ${CRAWLER_UAA_API_VIEWID_NOVELS:-}
+      CRAWLER_VERIFICATION_AUTO_ATTEMPTS: ${CRAWLER_VERIFICATION_AUTO_ATTEMPTS:-10}
+      CRAWLER_VERIFICATION_AUTO_WAIT_SECONDS: ${CRAWLER_VERIFICATION_AUTO_WAIT_SECONDS:-30}
       CRAWLER_VERIFICATION_CONTROL_WAIT_SECONDS: ${CRAWLER_VERIFICATION_CONTROL_WAIT_SECONDS:-12}
-      CRAWLER_VERIFICATION_RETRY_DELAY_SECONDS: ${CRAWLER_VERIFICATION_RETRY_DELAY_SECONDS:-8}
-      CRAWLER_VERIFICATION_POST_CLICK_WAIT_SECONDS: ${CRAWLER_VERIFICATION_POST_CLICK_WAIT_SECONDS:-8}
+      CRAWLER_VERIFICATION_RETRY_DELAY_SECONDS: ${CRAWLER_VERIFICATION_RETRY_DELAY_SECONDS:-2}
+      CRAWLER_VERIFICATION_POST_CLICK_WAIT_SECONDS: ${CRAWLER_VERIFICATION_POST_CLICK_WAIT_SECONDS:-10}
+      CRAWLER_X11_CLICK_URL: ${CRAWLER_X11_CLICK_URL:-}
+      CRAWLER_X11_FORCE_CSS: ${CRAWLER_X11_FORCE_CSS:-}
+      CRAWLER_X11_MAX_ATTEMPTS: ${CRAWLER_X11_MAX_ATTEMPTS:-1}
+      CRAWLER_X11_POST_CLICK_WAIT_SECONDS: ${CRAWLER_X11_POST_CLICK_WAIT_SECONDS:-30}
+
+      # UAA 在线阅读同步接口（md/UAA在线阅读按需入库方案.md）：
+      # 只在 compose 内网暴露，不发布到宿主机；后端通过 http://novel-crawler-worker:8099 调用。
+      CRAWLER_READ_API_ADDR: ${CRAWLER_READ_API_ADDR:-:8099}
+    expose:
+      - "8099"
     volumes:
       - novel-crawler-worker-data:/app/crawler
-      - novel-crawler-worker-logs:/app/logs
+    networks:
+      - filesync-network
+  # 媒体对象存储：pgsty/silo（S3 兼容，MinIO 协议同源替代）。
+  # 小说封面 / 正文插图 / 漫画图片统一存这里，PG 只存 object key（需求 4(a)）。
+  silo:
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    container_name: file-sync-silo
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      - TZ=Asia/Shanghai
+      - MINIO_UPDATE=off
+      - MINIO_ROOT_USER=${SILO_ROOT_USER:-silo-admin}
+      - MINIO_ROOT_PASSWORD=${SILO_ROOT_PASSWORD:?Set SILO_ROOT_PASSWORD in .env}
+    volumes:
+      - silo-data:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    logging: *default-logging
     networks:
       - filesync-network
   file-sync-backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: ghcr.io/hahahaaaaa/file-sync-system/backend:${FSS_IMAGE_TAG:-latest}
     ports:
       - "8080:8080"
     environment:
       - TZ=Asia/Shanghai
       - SPRING_PROFILES_ACTIVE=docker
-      - CLOUD115_CLIENT_ID=${CLOUD115_CLIENT_ID:-}
-      - CLOUD115_CLIENT_SECRET=${CLOUD115_CLIENT_SECRET:-}
-      - CLOUD115_REDIRECT_URI=${CLOUD115_REDIRECT_URI:-}
+      - PAGE_ACCESS_ENABLED=${PAGE_ACCESS_ENABLED:-false}
+      - PAGE_ACCESS_PASSWORD=${PAGE_ACCESS_PASSWORD:-}
+      - BACKUP_KEY_DIRECTORY=/app/data/backup-keys
+      - BACKUP_DIRECTORY=/app/data/system-backups
+      - FSS_BACKUP_PLAN_KEY=${FSS_BACKUP_PLAN_KEY:-}
       - CRAWLER_REDIS_ENABLED=${CRAWLER_REDIS_ENABLED:-true}
       - CRAWLER_REDIS_HOST=file-sync-redis
       - CRAWLER_REDIS_PORT=6379
@@ -159,12 +170,18 @@ services:
       - PG_PORT=5432
       - PG_DATABASE=${PG_DATABASE:-filesync}
       - PG_USERNAME=${PG_USERNAME:-filesync}
-      - PG_PASSWORD=${PG_PASSWORD:-}
+      - PG_PASSWORD=${PG_PASSWORD:?Set PG_PASSWORD in .env}
       - PG_SSL=false
-      - QUARTZ_INITIALIZE_SCHEMA=always
-      - SPRING_QUARTZ_JDBC_SCHEMA=classpath:db/quartz/tables_postgres_idempotent.sql
-      - CRAWLER_CLOAK_MANAGER_URL=${CRAWLER_CLOAK_MANAGER_URL:-http://cloakbrowser-manager:8080}
-      - CRAWLER_CLOAK_MANAGER_TOKEN=${CRAWLER_CLOAK_MANAGER_TOKEN:-}
+      - UAA_READ_WORKER_URL=${UAA_READ_WORKER_URL:-http://novel-crawler-worker:8099}
+      # 媒体对象存储（silo / S3 兼容）：凭证只走环境变量，不明文下发前端
+      - MEDIA_S3_ENABLED=${MEDIA_S3_ENABLED:-true}
+      - MEDIA_S3_ENDPOINT=${MEDIA_S3_ENDPOINT:-http://silo:9000}
+      - MEDIA_S3_REGION=${MEDIA_S3_REGION:-us-east-1}
+      - MEDIA_S3_BUCKET=${MEDIA_S3_BUCKET:-fss-media}
+      - MEDIA_S3_PREFIX=${MEDIA_S3_PREFIX:-media}
+      - MEDIA_S3_ACCESS_KEY=${SILO_ROOT_USER:-silo-admin}
+      - MEDIA_S3_SECRET_KEY=${SILO_ROOT_PASSWORD:?Set SILO_ROOT_PASSWORD in .env}
+      - MEDIA_S3_PATH_STYLE=true
     container_name: file-sync-system
     restart: unless-stopped
     logging: *default-logging
@@ -183,12 +200,14 @@ services:
         condition: service_healthy
       file-sync-redis:
         condition: service_started
+      silo:
+        condition: service_healthy
 
 
 networks:
   filesync-network:
-    name: filesync-network 
-    driver: bridge         
+    name: filesync-network
+    driver: bridge
 
 volumes:
   file-sync-postgres-data:
@@ -204,6 +223,13 @@ volumes:
     driver_opts:
       type: none
       device: ./file-sync-redis-data
+      o: bind
+  silo-data:
+    name: silo-data
+    driver: local
+    driver_opts:
+      type: none
+      device: ./silo-data
       o: bind
   file-sync-backend-data:
     name: file-sync-backend-data
@@ -226,13 +252,6 @@ volumes:
       type: none
       device: ./novel-crawler-worker-data
       o: bind
-  novel-crawler-worker-logs:
-    name: novel-crawler-worker-logs
-    driver: local
-    driver_opts:
-      type: none
-      device: ./novel-crawler-worker-logs
-      o: bind
   cloakbrowser-manager-data:
     name: cloakbrowser-manager-data
     driver: local
@@ -240,3 +259,12 @@ volumes:
       type: none
       device: ./cloakbrowser-manager-data
       o: bind
+  cloakbrowser-manager-cache:
+    name: cloakbrowser-manager-cache
+    driver: local
+    driver_opts:
+      type: none
+      device: ./cloakbrowser-manager-cache
+      o: bind
+
+

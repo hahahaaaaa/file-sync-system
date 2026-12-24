@@ -1,23 +1,17 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
-import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
-import App from './App.vue'
-import router from './router'
-import './assets/main.scss'
-import './styles/element-theme.scss'
+import PageAccess from './PageAccess.vue'
+import { isDesktopClient } from './utils/desktopRuntime'
+import './assets/main.css'
 
-const app = createApp(App)
-
-// 注册Element Plus图标
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component)
+async function start() {
+  const [{ default: App }, { default: router }] = await Promise.all([
+    import('./App.vue'), import('./router')
+  ])
+  gate?.unmount()
+  createApp(App).use(createPinia()).use(router).mount('#app')
 }
 
-app.use(createPinia())
-app.use(router)
-app.use(ElementPlus, { locale: zhCn })
-
-app.mount('#app')
+const gate = isDesktopClient() ? null : createApp(PageAccess, { start })
+if (gate) gate.mount('#app')
+else start()

@@ -1,34 +1,20 @@
 <template>
-  <div class="account-selector vercel-select-wrapper">
-    <el-select
+  <div class="w-full">
+    <GSelect
       :model-value="modelValue"
-      @update:model-value="handleUpdate"
+      :options="selectOptions"
       :placeholder="placeholder"
       :clearable="clearable"
       :disabled="disabled"
-      style="width: 100%"
+      @update:model-value="handleUpdate"
       @change="handleChange"
-      popper-class="vercel-select-dropdown"
-    >
-      <el-option
-        v-if="showDefaultOption"
-        label="默认账号"
-        value=""
-        class="vercel-option"
-      />
-      <el-option
-        v-for="account in accounts"
-        :key="account.id || account.accountId"
-        :label="getAccountLabel(account)"
-        :value="String(account.id || account.accountId)"
-        class="vercel-option"
-      />
-    </el-select>
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
+import { GSelect } from '@/components/ui'
 import { authApi } from '@/api/auth'
 import { cloudAccountsApi } from '@/api/cloudAccounts'
 
@@ -76,6 +62,21 @@ const getAccountLabel = (account) => {
   return name
 }
 
+// 供 GSelect 渲染的选项列表（含可选的“默认账号”项）
+const selectOptions = computed(() => {
+  const options = []
+  if (showDefaultOption.value) {
+    options.push({ label: '默认账号', value: '' })
+  }
+  for (const account of accounts.value) {
+    options.push({
+      label: getAccountLabel(account),
+      value: String(account.id || account.accountId)
+    })
+  }
+  return options
+})
+
 const fetchAccounts = async () => {
   loading.value = true
   try {
@@ -120,73 +121,3 @@ defineExpose({
   accounts
 })
 </script>
-
-<style scoped lang="scss">
-.account-selector {
-  width: 100%;
-}
-
-// Vercel Design System Select Styles
-.vercel-select-wrapper {
-  :deep(.el-select) {
-    .el-input__wrapper {
-      background-color: var(--pure-white);
-      border: 1px solid var(--shadow-border);
-      border-radius: 6px;
-      box-shadow: none;
-      transition: all 0.2s ease;
-      
-      &:hover {
-        border-color: var(--gray-400);
-      }
-      
-      &.is-focus {
-        border-color: var(--link-blue);
-        box-shadow: 0 0 0 3px rgba(0, 112, 243, 0.1);
-      }
-    }
-    
-    .el-input__inner {
-      color: var(--gray-900);
-      font-size: 14px;
-      font-weight: 400;
-      
-      &::placeholder {
-        color: var(--gray-500);
-      }
-    }
-    
-    .el-select__caret {
-      color: var(--gray-500);
-    }
-  }
-}
-</style>
-
-<style lang="scss">
-// Global dropdown styles
-.vercel-select-dropdown {
-  background-color: var(--pure-white) !important;
-  border: 1px solid var(--shadow-border) !important;
-  border-radius: 8px !important;
-  box-shadow: var(--shadow-card) !important;
-  
-  .el-select-dropdown__item {
-    color: var(--gray-600);
-    font-size: 14px;
-    padding: 10px 16px;
-    transition: all 0.15s ease;
-    
-    &:hover {
-      background-color: var(--gray-50);
-      color: var(--gray-900);
-    }
-    
-    &.selected {
-      color: var(--link-blue);
-      font-weight: 500;
-      background-color: rgba(0, 112, 243, 0.05);
-    }
-  }
-}
-</style>

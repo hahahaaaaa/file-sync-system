@@ -13,6 +13,7 @@ import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerContext;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.util.Optional;
 
@@ -37,17 +38,21 @@ class CrawlerSchedulerServiceTest {
     @Mock
     private Scheduler scheduler;
 
+    @Mock
+    private SimpMessagingTemplate messaging;
+
     @Test
     void registerSchedulerContextShouldExposeCrawlerBeansToQuartzJobs() throws Exception {
         SchedulerContext schedulerContext = new SchedulerContext();
         when(scheduler.getContext()).thenReturn(schedulerContext);
 
-        CrawlerSchedulerService service = new CrawlerSchedulerService(taskRepository, queueService, scheduler);
+        CrawlerSchedulerService service = new CrawlerSchedulerService(taskRepository, queueService, scheduler, messaging);
 
         service.registerSchedulerContext();
 
         assertSame(taskRepository, schedulerContext.get("crawlerTaskRepository"));
         assertSame(queueService, schedulerContext.get("crawlerQueueService"));
+        assertSame(messaging, schedulerContext.get("crawlerMessaging"));
     }
 
     @Test
@@ -66,6 +71,7 @@ class CrawlerSchedulerServiceTest {
     @Test
     void crawlerScheduleJobShouldEnqueueEnabledTaskFromSchedulerContext() throws Exception {
         SchedulerContext schedulerContext = new SchedulerContext();
+        schedulerContext.put("crawlerMessaging", messaging);
         schedulerContext.put("crawlerTaskRepository", taskRepository);
         schedulerContext.put("crawlerQueueService", queueService);
         CrawlerTask task = CrawlerTask.builder()
@@ -84,6 +90,7 @@ class CrawlerSchedulerServiceTest {
         assertTrue(task.getQueueToken() != null && !task.getQueueToken().isBlank());
         verify(taskRepository).save(task);
         verify(queueService).enqueue(task);
+        verify(messaging).convertAndSend("/topic/crawler-overview", task);
     }
 
     @Test

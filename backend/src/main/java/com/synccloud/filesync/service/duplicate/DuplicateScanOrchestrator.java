@@ -25,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -198,8 +197,7 @@ public class DuplicateScanOrchestrator {
                     .collect(Collectors.toList());
             java.util.Set<String> whitelistedFileIds = filterService.getWhitelistedFileIds(allFileIds);
             java.util.Set<String> whitelistedBaseCodes = filterService.getWhitelistedBaseCodes(allBaseCodes);
-            java.util.Set<String> blacklistedFileIds = filterService.getBlacklistedFileIds(allFileIds);
-            java.util.Set<String> blacklistedBaseCodes = filterService.getBlacklistedBaseCodes(allBaseCodes);
+            java.util.Set<String> whitelistedFileNames = filterService.getWhitelistedFileNames(allFileNames);
 
             List<Map<String, Object>> filteredFiles = allFiles.stream()
                     .filter(f -> {
@@ -208,8 +206,8 @@ public class DuplicateScanOrchestrator {
                         if (fid != null && whitelistedFileIds.contains(fid)) return false;
                         String code = analyzerService.extractBaseCode(fn);
                         if (code != null && !code.isEmpty() && whitelistedBaseCodes.contains(code)) return false;
-                        if (fid != null && blacklistedFileIds.contains(fid)) return false;
-                        if (code != null && !code.isEmpty() && blacklistedBaseCodes.contains(code)) return false;
+                        if (fn != null && whitelistedFileNames.contains(filterService.normalizeFilterFilename(fn))) return false;
+                        // 黑名单文件必须保留在重复组中并标记，不能在扫描阶段过滤掉。
                         return true;
                     })
                     .collect(Collectors.toList());
@@ -392,6 +390,21 @@ public class DuplicateScanOrchestrator {
                     .collect(Collectors.toList());
         }
 
+        List<Map<String, Object>> duplicateFiles = duplicates == null ? Collections.emptyList()
+                : duplicates.stream().filter(Objects::nonNull).flatMap(entry -> entry.getValue().stream()).toList();
+        List<String> duplicateFileIds = duplicateFiles.stream()
+                .map(file -> (String) file.get("fid"))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        List<String> duplicateFileNames = duplicateFiles.stream()
+                .map(file -> (String) file.get("fn"))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        java.util.Set<String> blacklistedFileIds = filterService.getBlacklistedFileIds(duplicateFileIds);
+        java.util.Set<String> blacklistedFileNames = filterService.getBlacklistedFileNames(duplicateFileNames);
+
         for (DuplicateGroup g : oldGroups) {
             fileRepository.findByGroupId(g.getId()).forEach(fileRepository::delete);
             groupRepository.delete(g);
@@ -445,9 +458,7 @@ public class DuplicateScanOrchestrator {
 
                 duplicateGroup = groupRepository.save(duplicateGroup);
 
-                Map<String, Object> recommendedFile = group.stream()
-                        .max(Comparator.comparingLong(f -> (Long) f.getOrDefault("fs", 0L)))
-                        .orElse(firstFile);
+                Map<String, Object> recommendedFile = analyzerService.chooseRecommendedFile(group);
 
                 boolean skipPaths = group.size() > 10;
 
@@ -458,6 +469,8 @@ public class DuplicateScanOrchestrator {
                     String localPath = (String) file.get("localPath");
                     String fileNameVal = (String) file.get("fn");
                     String fid = (String) file.get("fid");
+                    boolean isBlacklisted = (fid != null && blacklistedFileIds.contains(fid))
+                            || (fileNameVal != null && blacklistedFileNames.contains(filterService.normalizeFilterFilename(fileNameVal)));
 
                     String cloudPath = null;
                     if (!skipPaths && !"LOCAL".equals(source)) {
@@ -486,6 +499,7 @@ public class DuplicateScanOrchestrator {
                             .localPath(localPath)
                             .recommended(isRecommended)
                             .selected(isRecommended)
+                            .blacklisted(isBlacklisted)
                             .action(DuplicateFile.FileAction.PENDING)
                             .build());
                 }

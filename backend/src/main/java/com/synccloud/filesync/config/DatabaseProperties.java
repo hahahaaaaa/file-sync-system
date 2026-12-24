@@ -8,33 +8,10 @@ import org.springframework.stereotype.Component;
 @Component
 @ConfigurationProperties(prefix = "database")
 public class DatabaseProperties {
-    
-    private String type = "h2"; // 默认 H2
-    
-    private H2Properties h2 = new H2Properties();
-    private SqliteProperties sqlite = new SqliteProperties();
-    private MysqlProperties mysql = new MysqlProperties();
+
+    private String type = "postgres";
+
     private PostgresProperties postgres = new PostgresProperties();
-    
-    @Data
-    public static class H2Properties {
-        private String filePath = "./data/filesync";
-    }
-    
-    @Data
-    public static class SqliteProperties {
-        private String filePath = "./data/filesync.db";
-    }
-    
-    @Data
-    public static class MysqlProperties {
-        private String host = "localhost";
-        private int port = 3306;
-        private String database = "filesync";
-        private String username = "root";
-        private String password = "";
-        private boolean useSsl = false;
-    }
 
     @Data
     public static class PostgresProperties {

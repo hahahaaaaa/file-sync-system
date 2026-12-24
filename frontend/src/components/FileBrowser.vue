@@ -1,157 +1,155 @@
 <template>
-  <div class="file-browser vercel-card" 
-       @dragover.prevent 
+  <div ref="rootRef" class="file-browser flex flex-col h-full bg-white rounded-md shadow-card overflow-hidden"
+       @dragover.prevent
        @drop.prevent="onDropContainer">
-    
+
     <!-- Modern Browser Header -->
-    <div class="browser-header-modern">
+    <div class="flex flex-row items-center flex-wrap gap-2 px-4 py-3 bg-gray-50 shadow-[0_1px_0_0_rgba(0,0,0,0.08)] max-md:px-3 max-md:py-2">
       <!-- Breadcrumb Navigation -->
-      <div class="breadcrumb-section">
-        <el-button 
-          class="home-btn vercel-btn-secondary" 
-          :icon="HomeFilled" 
+      <div class="flex items-center gap-3 min-h-[32px] flex-1 min-w-[200px]">
+        <button
+          type="button"
+          class="flex items-center justify-center w-8 h-8 rounded-full bg-white shadow-border-light text-gray-900 transition-colors hover:bg-gray-900 hover:text-white shrink-0"
+          title="返回根目录"
           @click="navigateToRoot"
-          circle
-          size="small"
-        />
-        <el-breadcrumb separator="/" class="breadcrumbs-modern hidden-xs-only">
-          <el-breadcrumb-item v-for="(item, index) in pathSegments" :key="index">
-            <span 
-              class="crumb-link" 
+        >
+          <HomeFilled :size="15" />
+        </button>
+        <div class="hidden-xs-only flex items-center flex-1 min-w-0 overflow-x-auto text-sm">
+          <template v-for="(item, index) in pathSegments" :key="index">
+            <span v-if="index > 0" class="text-gray-400 mx-1 shrink-0 select-none">/</span>
+            <span
+              class="cursor-pointer px-1.5 py-0.5 rounded-sm font-medium whitespace-nowrap transition-colors"
+              :class="index === pathSegments.length - 1 ? 'text-gray-900 font-semibold' : 'text-gray-500 hover:text-link'"
               @click="navigateToIndex(index)"
               @dragover.prevent
               @drop.stop="onDropOnPath($event, item)"
             >
               {{ item.name }}
             </span>
-          </el-breadcrumb-item>
-        </el-breadcrumb>
-        <div class="mobile-path hidden-sm-and-up">
-          <el-icon class="path-icon"><Folder /></el-icon>
-          <span class="path-name">{{ currentPathName }}</span>
+          </template>
+        </div>
+        <div class="hidden-sm-and-up flex items-center gap-2 flex-1 min-w-0">
+          <Folder :size="16" class="text-link shrink-0" />
+          <span class="text-[15px] font-semibold text-gray-900 truncate">{{ currentPathName }}</span>
         </div>
       </div>
-      
+
       <!-- Action Buttons Bar -->
-      <div class="actions-bar">
+      <div class="flex items-center gap-2 flex-wrap max-md:w-full">
         <!-- View Mode Toggle -->
-        <div class="action-group hidden-xs-only">
-          <el-radio-group v-model="viewMode" size="default">
-            <el-radio-button label="list">
-              <el-icon><Menu /></el-icon>
-            </el-radio-button>
-            <el-radio-button label="grid">
-              <el-icon><GridIcon /></el-icon>
-            </el-radio-button>
-          </el-radio-group>
+        <div class="hidden-xs-only flex rounded shadow-border-light overflow-hidden bg-white">
+          <button
+            type="button"
+            class="flex items-center justify-center w-9 h-9 transition-colors max-[768px]:min-w-11 max-[768px]:min-h-11"
+            :class="viewMode === 'list' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'"
+            title="列表视图"
+            aria-label="列表视图"
+            @click="viewMode = 'list'; userPickedView = true"
+          >
+            <Menu :size="15" />
+          </button>
+          <button
+            type="button"
+            class="flex items-center justify-center w-9 h-9 transition-colors max-[768px]:min-w-11 max-[768px]:min-h-11"
+            :class="viewMode === 'grid' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'"
+            title="网格视图"
+            aria-label="网格视图"
+            @click="viewMode = 'grid'; userPickedView = true"
+          >
+            <GridIcon :size="15" />
+          </button>
         </div>
 
         <!-- Rename Actions -->
-        <div class="action-group hidden-xs-only">
-          <el-button 
-            size="default" 
-            @click="openRollbackDialog"
-            class="vercel-btn-secondary"
-          >
-            <el-icon><RefreshLeft /></el-icon>
+        <div class="hidden-xs-only">
+          <GButton @click="openRollbackDialog">
+            <RefreshLeft :size="14" class="mr-1" />
             <span>回滚</span>
-          </el-button>
+          </GButton>
         </div>
-        
-        <!-- Mobile Actions Dropdown -->
-        <el-dropdown class="hidden-sm-and-up" trigger="click">
-          <el-button circle class="vercel-btn-secondary">
-            <el-icon><More /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item @click="openRollbackDialog">
-                <el-icon><RefreshLeft /></el-icon>
-                回滚重命名
-              </el-dropdown-item>
-              <el-dropdown-item v-if="mode === 'local'" @click="showMkdir">
-                <el-icon><FolderAdd /></el-icon>
-                新建文件夹
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-        
-        <!-- Search Input -->
-        <el-input 
-          v-model="searchKeyword" 
-          placeholder="搜索文件..." 
-          clearable
-          @keyup.enter="handleSearch"
-          size="default"
-          class="search-input-modern"
-        >
-          <template #prefix>
-            <el-icon><Search /></el-icon>
-          </template>
-        </el-input>
 
-        <div v-if="showCloudFilter" class="filter-group">
-          <el-select
+        <!-- 页面级操作 ⋯（与行级文件操作语义分离） -->
+        <GDropdown class="hidden-sm-and-up" :items="mobileMenuItems" placement="bottom-end" @command="triggerAction">
+          <template #trigger>
+            <button
+              type="button"
+              class="flex items-center justify-center w-9 h-9 rounded-full bg-white shadow-border-light text-gray-600 transition-colors hover:bg-gray-50 max-[768px]:min-w-11 max-[768px]:min-h-11"
+              aria-label="页面操作"
+            >
+              <More :size="16" />
+            </button>
+          </template>
+        </GDropdown>
+
+        <!-- Search Input -->
+        <div class="relative flex-1 min-w-[200px] max-w-[320px] max-md:max-w-none max-md:order-first max-md:w-full [&_input]:pl-8">
+          <Search :size="14" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
+          <GInput
+            v-model="searchKeyword"
+            placeholder="搜索文件..."
+            clearable
+            @enter="handleSearch"
+          />
+        </div>
+
+        <div v-if="showCloudFilter" class="inline-flex items-center gap-2">
+          <GSelect
             v-model="filterType"
             clearable
             placeholder="类型"
-            size="default"
-            class="filter-select"
+            class="w-[120px]"
+            :options="filterTypeOptions"
             @change="applyFilter"
-          >
-            <el-option
-              v-for="opt in filterTypeOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
-            />
-          </el-select>
-          <el-input
+          />
+          <GInput
             v-model="filterSuffix"
             clearable
             placeholder="后缀，如: mkv,mp4"
-            size="default"
-            class="filter-input"
-            @keyup.enter="applyFilter"
+            class="w-[160px]"
+            @enter="applyFilter"
           />
-          <el-button v-if="filterType || filterSuffix" text @click="clearFilter" class="vercel-btn-secondary">清除</el-button>
+          <GButton v-if="filterType || filterSuffix" type="text" @click="clearFilter">清除</GButton>
         </div>
-        
+
         <!-- Utility Buttons -->
-        <div class="utility-buttons">
-          <el-button 
-            :icon="Refresh" 
-            circle 
-            @click="mode === 'cloud' ? refreshCloud(true) : refresh()"
-            class="utility-btn vercel-btn-secondary"
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="flex items-center justify-center w-9 h-9 rounded-full bg-white shadow-border-light text-gray-600 transition-colors hover:bg-gray-900 hover:text-white"
             title="刷新"
-          />
-          <el-button 
-            v-if="mode === 'cloud'" 
-            :icon="Upload" 
-            circle 
-            @click="triggerUpload"
-            :loading="uploading"
-            class="utility-btn vercel-btn-secondary"
+            @click="mode === 'cloud' ? refreshCloud(true) : refresh()"
+          >
+            <Refresh :size="15" />
+          </button>
+          <button
+            v-if="mode === 'cloud'"
+            type="button"
+            class="flex items-center justify-center w-9 h-9 rounded-full bg-white shadow-border-light text-gray-600 transition-colors hover:bg-gray-900 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
             title="上传文件"
-          />
-          <el-button
+            :disabled="uploading"
+            @click="triggerUpload"
+          >
+            <Upload :size="15" :class="{ 'animate-spin': uploading }" />
+          </button>
+          <button
             v-if="mode === 'local'"
-            :icon="FolderAdd"
-            circle
-            @click="showMkdir"
-            class="utility-btn vercel-btn-secondary hidden-xs-only"
+            type="button"
+            class="hidden-xs-only flex items-center justify-center w-9 h-9 rounded-full bg-white shadow-border-light text-gray-600 transition-colors hover:bg-gray-900 hover:text-white"
             title="新建文件夹"
-          />
-          <el-button
+            @click="showMkdir"
+          >
+            <FolderAdd :size="15" />
+          </button>
+          <button
             v-if="mode === 'local' && currentPath && currentPath !== 'root'"
-            :icon="VideoPlay"
-            circle
-            @click="triggerAction('extract-videos-current')"
-            class="utility-btn vercel-btn-secondary hidden-xs-only"
+            type="button"
+            class="hidden-xs-only flex items-center justify-center w-9 h-9 rounded-full bg-white shadow-border-light text-gray-600 transition-colors hover:bg-gray-900 hover:text-white"
             title="提取当前目录视频文件"
-          />
+            @click="triggerAction('extract-videos-current')"
+          >
+            <VideoPlay :size="15" />
+          </button>
         </div>
       </div>
     </div>
@@ -165,118 +163,229 @@
     />
 
     <!-- File List -->
-    <div 
-      class="table-container"
+    <div
+      class="relative flex-1 w-full overflow-hidden select-none bg-white"
       ref="tableContainer"
       @mousedown="handleContainerMouseDown"
+      @scroll.passive="onRowPointerCancel"
     >
       <template v-if="viewMode === 'list'">
-        <el-table
-          ref="fileTable"
-          :data="fileList"
-          style="width: 100%; height: 100%"
-          v-loading="loading"
-          @row-contextmenu="handleContextMenu"
-          @row-dblclick="handleDoubleClick"
-          @row-click="handleRowClick"
-          @selection-change="handleSelectionChange"
-          @sort-change="handleSortChange"
-          row-key="id"
-          height="100%"
-          :row-class-name="tableRowClassName"
-        >
-          <el-table-column type="selection" width="40" />
-          <el-table-column label="名称" min-width="200" prop="name" sortable="custom">
-            <template #default="{ row }">
-              <div class="file-name-cell" 
-                   draggable="true"
-                   @dragstart="onDragStart($event, row)"
-                   @drop.stop="onDropOnRow($event, row)"
-                   @click="handleFileClick(row)">
-                <el-icon class="file-icon" :size="18">
-                  <component :is="getFileIcon(row)" />
-                </el-icon>
-                <span v-if="!row.renaming" class="file-name-text">{{ row.name }}</span>
-                <el-input 
-                  v-else 
-                  v-model="row.renameValue" 
-                  size="small" 
-                  ref="renameInput"
-                  @blur="finishRename(row)" 
-                  @keyup.enter="finishRename(row)"
-                  @click.stop
-                />
-                <el-button v-if="row.isDir && isMobile" size="small" link type="primary" @click.stop="handleDoubleClick(row)" style="margin-left: auto;">
-                    进入
-                </el-button>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column prop="size" label="大小" width="100" :formatter="formatSize" sortable="custom" />
-          <el-table-column prop="updated" label="修改时间" width="160" :formatter="formatDate" sortable="custom" />
-          <el-table-column label="操作" width="100">
-            <template #default="{ row }">
-              <!-- Actions removed as per request, moved to toolbar -->
-            </template>
-          </el-table-column>
-        </el-table>
+        <div class="h-full overflow-auto">
+          <table class="w-full border-collapse">
+            <thead class="fb-thead sticky top-0 z-10">
+              <tr class="bg-gray-50 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+                <th class="w-10 px-3 py-2.5">
+                  <span class="fb-checkbox inline-flex" @click.stop @mousedown.stop>
+                    <GCheckbox
+                      :model-value="isAllSelected"
+                      :indeterminate="isSomeSelected"
+                      @update:model-value="toggleSelectAll"
+                    />
+                  </span>
+                </th>
+                <th
+                  class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap cursor-pointer select-none hover:text-gray-900 min-w-[200px]"
+                  @click="toggleSortCol('name')"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    名称
+                    <ArrowUp v-if="sortField === 'name' && sortOrder === 'asc'" :size="12" class="text-link" />
+                    <ArrowDown v-else-if="sortField === 'name' && sortOrder === 'desc'" :size="12" class="text-link" />
+                    <ArrowUpDown v-else :size="12" class="text-gray-400" />
+                  </span>
+                </th>
+                <th
+                  class="w-[100px] px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap cursor-pointer select-none hover:text-gray-900"
+                  @click="toggleSortCol('size')"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    大小
+                    <ArrowUp v-if="sortField === 'size' && sortOrder === 'asc'" :size="12" class="text-link" />
+                    <ArrowDown v-else-if="sortField === 'size' && sortOrder === 'desc'" :size="12" class="text-link" />
+                    <ArrowUpDown v-else :size="12" class="text-gray-400" />
+                  </span>
+                </th>
+                <th
+                  class="w-[160px] px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap cursor-pointer select-none hover:text-gray-900"
+                  @click="toggleSortCol('updated')"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    修改时间
+                    <ArrowUp v-if="sortField === 'updated' && sortOrder === 'asc'" :size="12" class="text-link" />
+                    <ArrowDown v-else-if="sortField === 'updated' && sortOrder === 'desc'" :size="12" class="text-link" />
+                    <ArrowUpDown v-else :size="12" class="text-gray-400" />
+                  </span>
+                </th>
+                <th class="w-[100px] px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              <tr
+                v-for="(row, rowIndex) in fileList"
+                :key="row.id"
+                class="fb-row transition-colors"
+                :class="[tableRowClassName({ row, rowIndex }), isSelected(row) ? 'bg-info-light/60' : 'hover:bg-gray-50']"
+                data-longpress-select
+                @click="handleRowClick(row, null, $event)"
+                @dblclick="handleDoubleClick(row)"
+                @contextmenu="handleContextMenu(row, null, $event)"
+                @pointerdown="onRowPointerDown($event, row)"
+                @pointermove="onRowPointerMove"
+                @pointerup="onRowPointerUp"
+                @pointercancel="onRowPointerCancel"
+              >
+                <td class="px-3 py-2.5">
+                  <span class="fb-checkbox inline-flex" @click.stop @mousedown.stop>
+                    <GCheckbox
+                      :model-value="isSelected(row)"
+                      @update:model-value="toggleRowSelected(row)"
+                    />
+                  </span>
+                </td>
+                <td class="px-3 py-2.5">
+                  <div class="file-name-cell flex items-center cursor-pointer"
+                       draggable="true"
+                       @dragstart="onDragStart($event, row)"
+                       @drop.stop="onDropOnRow($event, row)"
+                       @click="handleFileClick(row)">
+                    <component :is="getFileIcon(row)" :size="18" class="text-warning mr-2 shrink-0" />
+                    <span v-if="!row.renaming" class="text-sm font-medium text-gray-900 truncate">{{ row.name }}</span>
+                    <span v-else class="fb-rename-input flex-1" @click.stop @mousedown.stop>
+                      <GInput
+                        v-model="row.renameValue"
+                        size="small"
+                        ref="renameInput"
+                        @blur="finishRename(row)"
+                        @enter="finishRename(row)"
+                      />
+                    </span>
+                    <span v-if="row.isDir && isMobile" class="ml-auto" @click.stop>
+                      <GButton size="small" type="text" @click="handleDoubleClick(row)">进入</GButton>
+                    </span>
+                  </div>
+                </td>
+                <td class="px-3 py-2.5 text-sm text-gray-600">{{ formatSize(row) }}</td>
+                <td class="px-3 py-2.5 text-sm text-gray-600">{{ formatDate(row) }}</td>
+                <td class="px-3 py-2.5">
+                  <!-- 行尾常显 ⋯：手机端文件操作的唯一可靠入口（交互规范 §2.2） -->
+                  <GDropdown
+                    class="hidden max-[768px]:block"
+                    :items="fileActions"
+                    placement="bottom-end"
+                    @click.stop
+                    @pointerdown.stop="setActiveRow(row)"
+                    @focusin="setActiveRow(row)"
+                    @command="command => { setActiveRow(row); triggerAction(command) }"
+                  >
+                    <template #trigger>
+                      <button
+                        type="button"
+                        class="flex h-11 w-11 items-center justify-center rounded text-gray-600 transition-colors hover:bg-gray-50 active:bg-gray-50"
+                        aria-label="文件操作"
+                      >
+                        <More :size="16" />
+                      </button>
+                    </template>
+                  </GDropdown>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="!loading && fileList.length === 0" class="py-12">
+            <GEmpty description="暂无文件" />
+          </div>
+        </div>
       </template>
 
       <template v-else>
-        <div 
-          class="grid-view-container" 
-          v-loading="loading"
-        >
-          <div v-if="fileList.length === 0" class="empty-state">
-            <el-empty description="暂无文件" :image-size="100" />
+        <div class="h-full overflow-y-auto p-4 bg-white max-md:p-3">
+          <div v-if="fileList.length === 0" class="h-full flex items-center justify-center">
+            <GEmpty description="暂无文件" />
           </div>
-          <div v-else class="file-grid">
-            <div 
-              v-for="file in fileList" 
-              :key="file.id" 
-              class="file-card"
-              :class="{ 'is-selected': isSelected(file) }"
+          <div v-else class="grid content-start pb-5 gap-4 max-md:gap-2 grid-cols-[repeat(auto-fill,minmax(140px,1fr))] max-md:grid-cols-[repeat(auto-fill,minmax(100px,1fr))]">
+            <div
+              v-for="file in fileList"
+              :key="file.id"
+              class="file-card group relative flex flex-col items-center p-4 max-md:p-3 rounded-lg cursor-pointer transition-all bg-white h-[160px] max-md:h-[130px] select-none border"
+              :class="isSelected(file) ? 'border-link bg-info-light/60' : 'border-transparent hover:bg-gray-50 hover:shadow-card'"
               @click.exact="handleGridClick(file, false, false)"
               @click.ctrl.exact="handleGridClick(file, true, false)"
               @click.shift.exact="handleGridClick(file, false, true)"
               @dblclick="handleDoubleClick(file)"
               @contextmenu.prevent="handleContextMenu(file, null, $event)"
+              @pointerdown="onRowPointerDown($event, file)"
+              @pointermove="onRowPointerMove"
+              @pointerup="onRowPointerUp"
+              @pointercancel="onRowPointerCancel"
+              data-longpress-select
               draggable="true"
               @dragstart="onDragStart($event, file)"
               @drop.stop="onDropOnRow($event, file)"
             >
-              <div class="file-icon-wrapper">
-                <el-icon class="file-icon"><component :is="getFileIcon(file)" /></el-icon>
+              <div class="w-16 h-16 max-md:w-12 max-md:h-12 mb-3 max-md:mb-2 flex items-center justify-center shrink-0">
+                <component :is="getFileIcon(file)" :size="48" class="text-gray-500 max-md:w-10 max-md:h-10" />
               </div>
-              <div class="file-info">
-                <div class="file-name-wrapper">
-                  <span v-if="!file.renaming" class="file-name" :title="file.name">{{ file.name }}</span>
-                  <el-input 
-                    v-else 
-                    v-model="file.renameValue" 
-                    size="small" 
-                    ref="renameInput"
-                    @blur="finishRename(file)" 
-                    @keyup.enter="finishRename(file)"
-                    @click.stop
-                  />
+              <div class="w-full text-center flex-1 flex flex-col min-w-0">
+                <div class="w-full mb-1 flex justify-center items-start flex-1">
+                  <span
+                    v-if="!file.renaming"
+                    class="text-[15px] max-md:text-[13px] leading-snug overflow-hidden line-clamp-2 break-all"
+                    :class="isSelected(file) ? 'text-link font-semibold' : 'text-gray-900 group-hover:text-link'"
+                    :title="file.name"
+                  >{{ file.name }}</span>
+                  <span v-else class="fb-rename-input w-full" @click.stop @mousedown.stop>
+                    <GInput
+                      v-model="file.renameValue"
+                      size="small"
+                      ref="renameInput"
+                      @blur="finishRename(file)"
+                      @enter="finishRename(file)"
+                    />
+                  </span>
                 </div>
-                <div class="file-meta" v-if="!file.isDir">
+                <div class="text-xs text-gray-500 mt-auto" v-if="!file.isDir">
                   {{ formatSize(file) }}
                 </div>
               </div>
-              <div class="selection-check" v-if="isSelected(file)">
-                <el-icon><Check /></el-icon>
+              <div v-if="isSelected(file)" class="absolute top-2 right-2 w-5 h-5 bg-link rounded-full flex items-center justify-center text-white max-[768px]:left-2 max-[768px]:right-auto">
+                <Check :size="12" :stroke-width="3" />
               </div>
+              <!-- 卡片行尾 ⋯：与右键菜单共用 fileActions -->
+              <!-- 定位 class 必须挂在包裹层：GDropdown 根节点自带 relative，直接在组件上加 absolute 会被 relative 覆盖，导致按钮掉进正常流、面板锚点错位 -->
+              <span class="hidden max-[768px]:block absolute top-1 right-1">
+                <GDropdown
+                  :items="fileActions"
+                  placement="bottom-end"
+                  @click.stop
+                  @pointerdown.stop="setActiveRow(file)"
+                  @focusin="setActiveRow(file)"
+                  @command="command => { setActiveRow(file); triggerAction(command) }"
+                >
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="flex h-11 w-11 items-center justify-center rounded text-gray-600 transition-colors active:bg-gray-50"
+                      aria-label="文件操作"
+                    >
+                      <More :size="16" />
+                    </button>
+                  </template>
+                </GDropdown>
+              </span>
             </div>
           </div>
         </div>
       </template>
-      
+
+      <!-- Loading Overlay -->
+      <div v-if="loading" class="absolute inset-0 z-20 flex items-center justify-center bg-white/70">
+        <GSpin text="加载中..." />
+      </div>
+
       <!-- Selection Box -->
-      <div 
+      <div
         v-show="selectionBox.visible"
-        class="selection-box"
+        class="absolute border border-link bg-info-light/60 z-[9999] pointer-events-none rounded-sm"
         :style="{
           left: selectionBox.left + 'px',
           top: selectionBox.top + 'px',
@@ -287,37 +396,36 @@
     </div>
 
     <!-- Pagination -->
-    <div class="pagination-bar" v-if="totalFiles > 0">
-      <el-pagination
-        v-model:current-page="currentPage"
+    <div class="px-4 py-3 bg-gray-50 shadow-[0_-1px_0_0_rgba(0,0,0,0.08)] flex justify-center" v-if="totalFiles > 0">
+      <GPagination
+        v-model="currentPage"
         v-model:page-size="pageSize"
-        :page-sizes="[100, 200, 500, 1000]"
-        :small="false"
-        :background="true"
-        layout="total, sizes, prev, pager, next, jumper"
         :total="totalFiles"
-        @size-change="handleSizeChange"
-        @current-change="handleCurrentChange"
+        @change="handlePageChange"
       />
     </div>
 
     <!-- Context Menu -->
-    <div v-show="contextMenuVisible" ref="contextMenuRef" :style="{ left: menuLeft + 'px', top: menuTop + 'px' }" class="context-menu vercel-card">
-      <div class="menu-item" @click="triggerAction('batch-rename')">
-        {{ selection.length > 1 ? '批量重命名' : '重命名' }}
+    <div
+      v-show="contextMenuVisible"
+      ref="contextMenuRef"
+      :style="{ left: menuLeft + 'px', top: menuTop + 'px' }"
+      class="context-menu fixed bg-white shadow-elevated rounded-md py-2 z-[2000] min-w-[160px] max-w-[250px] max-[768px]:min-w-[184px] max-[768px]:max-w-[calc(100vw-16px)]"
+    >
+      <div
+        v-for="(item, index) in fileActions"
+        :key="item.command + '-' + index"
+        class="px-5 py-2.5 text-sm whitespace-nowrap select-none transition-colors max-[768px]:min-h-11 max-[768px]:flex max-[768px]:items-center"
+        :class="[
+          item.divided && index > 0 ? 'mt-1 pt-2 shadow-[0_-1px_0_0_rgba(0,0,0,0.06)]' : '',
+          item.danger ? 'text-danger-text cursor-pointer hover:bg-danger-light' : '',
+          !item.danger && item.disabled ? 'text-gray-400 cursor-not-allowed opacity-50' : '',
+          !item.danger && !item.disabled ? 'text-gray-600 cursor-pointer hover:bg-info-light/60 hover:text-link' : ''
+        ]"
+        @click="triggerAction(item.command)"
+      >
+        {{ item.label }}
       </div>
-      <template v-if="selection.length <= 1">
-        <div v-if="mode === 'cloud' && contextRow && !contextRow.isDir" class="menu-item" @click="triggerAction('download-one')">下载</div>
-      </template>
-      <div class="menu-item" @click="triggerAction('copy')">复制</div>
-      <div class="menu-item" @click="triggerAction('cut')">剪切</div>
-      <div class="menu-item" @click="triggerAction('move')">移动到...</div>
-      <div class="menu-item" @click="triggerAction('paste')" :class="{ disabled: !canPaste }">粘贴</div>
-      <div v-if="mode === 'local' && hasSelectedDir" class="menu-divider"></div>
-      <div v-if="mode === 'local' && hasSelectedDir" class="menu-item" @click="triggerAction('extract-videos')">提取视频文件(选中目录)</div>
-      <div v-if="mode === 'local' && currentPath && currentPath !== 'root'" class="menu-item" @click="triggerAction('extract-videos-current')">提取视频文件(当前目录)</div>
-      <div class="menu-divider"></div>
-      <div class="menu-item delete" @click="triggerAction('delete')">删除</div>
     </div>
 
     <!-- Move To Dialog -->
@@ -325,7 +433,7 @@
       v-model="moveDialogVisible"
       :mode="props.mode"
       :custom-api="props.customApi"
-      :files="selection.length ? selection : (contextRow ? [contextRow] : [])"
+      :files="selection.length ? selection : (activeRow ? [activeRow] : [])"
       @confirm="handleMoveConfirm"
     />
 
@@ -333,7 +441,7 @@
     <BatchRenameDialog
       v-model="batchRenameVisible"
       :mode="props.mode"
-      :files="selection.length ? selection : (contextRow ? [contextRow] : [])"
+      :files="selection.length ? selection : (activeRow ? [activeRow] : [])"
       @confirm="handleBatchRenameConfirm"
     />
     <RollbackDialog
@@ -343,37 +451,63 @@
     />
 
     <!-- 提取视频文件对话框 -->
-    <el-dialog v-model="extractVideoVisible" title="提取视频文件" width="480px" :close-on-click-modal="false" class="vercel-dialog">
-      <div style="margin-bottom: 16px;">
-        <p class="body-small" style="color: var(--gray-600);">将递归扫描以下目录中的所有视频文件，移动到该目录根层并重命名为所在文件夹名：</p>
-        <el-tag style="margin-top: 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis;" :title="extractVideoPath" type="info">
+    <GDialog v-model="extractVideoVisible" title="提取视频文件" width="480px" :close-on-overlay="false">
+      <div class="mb-4">
+        <p class="text-sm text-gray-600">将递归扫描以下目录中的所有视频文件，移动到该目录根层并重命名为所在文件夹名：</p>
+        <GTag class="mt-2 max-w-full overflow-hidden text-ellipsis" :title="extractVideoPath" type="info">
           {{ extractVideoPath }}
-        </el-tag>
+        </GTag>
       </div>
-      <el-form label-width="120px">
-        <el-form-item label="删除空目录">
-          <el-switch v-model="extractDeleteEmptyDirs" />
-          <span class="body-small" style="margin-left: 8px; color: var(--gray-500);">提取后自动删除变空的子目录</span>
-        </el-form-item>
-      </el-form>
+      <div>
+        <label class="g-label">删除空目录</label>
+        <div class="flex items-center">
+          <GSwitch v-model="extractDeleteEmptyDirs" />
+          <span class="text-sm text-gray-500 ml-2">提取后自动删除变空的子目录</span>
+        </div>
+      </div>
       <template #footer>
-        <el-button @click="extractVideoVisible = false" class="vercel-btn-secondary">取消</el-button>
-        <el-button type="primary" :loading="extractVideoLoading" @click="handleExtractVideos" class="vercel-btn-primary">开始提取</el-button>
+        <GButton @click="extractVideoVisible = false">取消</GButton>
+        <GButton type="primary" :loading="extractVideoLoading" @click="handleExtractVideos">开始提取</GButton>
       </template>
-    </el-dialog>
+    </GDialog>
+
+    <!-- 新建文件夹对话框 -->
+    <GDialog v-model="mkdirVisible" title="新建文件夹" width="480px">
+      <label class="g-label">文件夹名称</label>
+      <GInput v-model="mkdirName" placeholder="请输入文件夹名称" @enter="handleMkdirConfirm" />
+      <template #footer>
+        <GButton @click="mkdirVisible = false">取消</GButton>
+        <GButton type="primary" @click="handleMkdirConfirm">确定</GButton>
+      </template>
+    </GDialog>
+
+    <!-- 提取结果对话框（确定=关闭，撤销操作=回滚） -->
+    <GDialog v-model="extractResultVisible" title="提取视频文件" width="480px">
+      <p class="text-sm text-gray-600 whitespace-pre-wrap">{{ extractResultMsg }}</p>
+      <template #footer>
+        <GButton @click="handleExtractResultRollback">撤销操作</GButton>
+        <GButton type="primary" @click="extractResultVisible = false">确定</GButton>
+      </template>
+    </GDialog>
 
     <!-- Download Progress Dialog (Removed - moved to global Download Manager) -->
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { useIsMobile } from '@/composables/useIsMobile'
 import {
-  HomeFilled, Folder, Document, Search, Refresh, FolderAdd,
-  VideoPlay, Picture, Headset, More,
-  RefreshLeft, Menu, Grid as GridIcon, Check, Upload
-} from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+  Home as HomeFilled, Folder, File as Document, Search, RefreshCw as Refresh, FolderPlus as FolderAdd,
+  Play as VideoPlay, Image as Picture, Headphones as Headset, MoreHorizontal as More,
+  Undo2 as RefreshLeft, List as Menu, LayoutGrid as GridIcon, Check, Upload,
+  ArrowUp, ArrowDown, ArrowUpDown
+} from 'lucide-vue-next'
+import { toast } from '@/utils/toast'
+import { confirmDialog } from '@/utils/confirm'
+import {
+  GButton, GCheckbox, GDialog, GDropdown, GEmpty, GInput, GPagination, GSelect, GSpin, GSwitch, GTag
+} from '@/components/ui'
 import { fileApi } from '@/api/files'
 import { downloadManager } from '@/utils/downloadManager'
 import { getApiBaseUrl, isDesktopClient, openDesktopDirectoryDialog } from '@/utils/desktopRuntime'
@@ -391,13 +525,19 @@ const props = defineProps({
 
 const emit = defineEmits(['update:path', 'copy-files', 'move-files', 'clipboard-copy', 'clipboard-cut', 'paste-files', 'drag-drop'])
 
+// 唯一 isMobile 口径（≤768）：取代散落的 window.innerWidth 判断（视觉规范 §2.3）
+const isMobile = useIsMobile()
+
 const loading = ref(false)
+let loadRequestSeq = 0
 const fileList = ref([])
 const currentPath = ref('') // ID for cloud, Path for local
 const pathHistory = ref([]) // [{name: 'root', id: ''}, ...]
 const searchKeyword = ref('')
 const selection = ref([])
+// 首次进入（含 ≤768）一律卡片网格；用户显式切过视图后尊重本次会话选择。
 const viewMode = ref('grid') // 'list' or 'grid'
+const userPickedView = ref(false)
 const filterType = ref('')
 const filterSuffix = ref('')
 const uploading = ref(false)
@@ -421,7 +561,7 @@ const contextMenuVisible = ref(false)
 const contextMenuRef = ref(null)
 const menuLeft = ref(0)
 const menuTop = ref(0)
-const contextRow = ref(null)
+const activeRow = ref(null)
 
 // Move To Dialog
 const moveDialogVisible = ref(false)
@@ -433,13 +573,55 @@ const extractVideoPath = ref('')
 const extractDeleteEmptyDirs = ref(true)
 const extractVideoLoading = ref(false)
 const lastExtractHistoryIds = ref([])
+const extractResultVisible = ref(false)
+const extractResultMsg = ref('')
 
 const hasSelectedDir = computed(() => {
-  const files = selection.value.length ? selection.value : (contextRow.value ? [contextRow.value] : [])
+  const files = selection.value.length ? selection.value : (activeRow.value ? [activeRow.value] : [])
   return files.some(f => f.isDir)
 })
 
 const canPaste = computed(() => props.clipboard && props.clipboard.files && props.clipboard.files.length > 0)
+
+// 行级操作唯一数据源：右键菜单与卡片/行尾 ⋯ 共用（交互规范 §2.3）
+const setActiveRow = (row) => {
+  activeRow.value = row || null
+  if (!activeRow.value) return
+  // 未选中的行被操作时先选中，避免「⋯ 操作 A、对话框里却是 B」
+  if (!selection.value.some(s => s.id === activeRow.value.id)) {
+    if (viewMode.value === 'grid') {
+      selection.value = [activeRow.value]
+    } else {
+      fileTable.value.clearSelection()
+      fileTable.value.toggleRowSelection(activeRow.value, true)
+    }
+  }
+}
+
+const fileActions = computed(() => {
+  const row = activeRow.value
+  const many = selection.value.length > 1 || (selection.value.length === 1 && !row)
+  const items = [
+    { label: many ? '批量重命名' : '重命名', command: 'batch-rename' }
+  ]
+  if (props.mode === 'cloud' && row && !row.isDir && !many) {
+    items.push({ label: '下载', command: 'download-one' })
+  }
+  items.push(
+    { label: '复制', command: 'copy' },
+    { label: '剪切', command: 'cut' },
+    { label: '移动到…', command: 'move' },
+    { label: '粘贴', command: 'paste', disabled: !canPaste.value }
+  )
+  if (props.mode === 'local' && hasSelectedDir.value) {
+    items.push({ label: '提取视频文件（选中目录）', command: 'extract-videos', divided: true })
+  }
+  if (props.mode === 'local' && currentPath.value && currentPath.value !== 'root') {
+    items.push({ label: '提取视频文件（当前目录）', command: 'extract-videos-current' })
+  }
+  items.push({ label: '删除', command: 'delete', divided: true, danger: true })
+  return items
+})
 
 // Path logic
 const pathSegments = computed(() => {
@@ -481,6 +663,7 @@ const currentPathName = computed(() => {
 })
 
 const cloudKind = computed(() => props.customApi && props.customApi.__cloudKind ? props.customApi.__cloudKind : '115')
+const cloudRootId = computed(() => props.mode === 'local' ? 'root' : (props.customApi?.__rootId || '0'))
 const showCloudFilter = computed(() => props.mode === 'cloud' && cloudKind.value !== 'oss')
 const filterTypeOptions = computed(() => {
   if (cloudKind.value === 'baidu') {
@@ -560,11 +743,11 @@ const handleMoveConfirm = async ({ files, targetPath }) => {
     } else {
       await api.move({ file_ids: files.map(f => f.id).join(','), to_cid: targetPath, files })
     }
-    ElMessage.success('移动成功')
+    toast.success('移动成功')
     moveDialogVisible.value = false
     if (props.mode === 'cloud') await refreshCloud(true); else refresh()
   } catch (e) {
-    ElMessage.error('移动失败: ' + (e.message || '未知错误'))
+    toast.error('移动失败: ' + (e.message || '未知错误'))
   } finally {
     moving.value = false
   }
@@ -599,8 +782,7 @@ const formatDate = (row) => {
 
 // Actions
 const loadFiles = async (path, opts = {}) => {
-  if (loading.value) return
-  
+  const requestSeq = ++loadRequestSeq
   loading.value = true
   fileList.value = []
 
@@ -667,6 +849,9 @@ const loadFiles = async (path, opts = {}) => {
         })
       }
     }
+
+    // 导航切换期间允许新请求启动，旧响应不能覆盖当前目录。
+    if (requestSeq !== loadRequestSeq) return
     
     let list = []
     let total = 0
@@ -769,11 +954,31 @@ const loadFiles = async (path, opts = {}) => {
     }
   } catch (e) {
     console.error(e)
-    ElMessage.error('加载失败')
+    toast.error('加载失败')
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (requestSeq === loadRequestSeq) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
+}
+
+const resetToRoot = async () => {
+  const rootId = cloudRootId.value
+  currentPath.value = rootId
+  pathHistory.value = props.mode === 'cloud'
+    ? [{ name: '根目录', id: rootId }]
+    : []
+  currentPage.value = 1
+  selection.value = []
+  searchKeyword.value = ''
+  filterType.value = ''
+  filterSuffix.value = ''
+  sortField.value = ''
+  sortOrder.value = ''
+  contextMenuVisible.value = false
+  activeRow.value = null
+  return loadFiles(rootId, { force: true })
 }
 
 
@@ -805,7 +1010,7 @@ const refreshCloud = async (force = false) => {
 const triggerUpload = () => {
   if (props.mode !== 'cloud') return
   if (cloudKind.value === 'oss' && props.customApi && props.customApi.__accountId == null) {
-    ElMessage.warning('请先选择对象存储账号')
+    toast.warning('请先选择对象存储账号')
     return
   }
   if (uploadInputRef.value) {
@@ -862,12 +1067,12 @@ const handleUploadChange = async (event) => {
         throw err
       }
     }
-    ElMessage.success('上传完成')
+    toast.success('上传完成')
     if (props.mode === 'cloud') {
       await refreshCloud(true)
     }
   } catch (e) {
-    ElMessage.error('上传失败: ' + (e.message || '未知错误'))
+    toast.error('上传失败: ' + (e.message || '未知错误'))
   } finally {
     uploading.value = false
   }
@@ -875,7 +1080,7 @@ const handleUploadChange = async (event) => {
 
 const handleSortChange = ({ prop, order }) => {
   sortField.value = prop
-  // element-plus: 'ascending', 'descending', null
+  // 排序值约定：ascending / descending / null
   if (order === 'ascending') {
     sortOrder.value = 'asc'
   } else if (order === 'descending') {
@@ -887,6 +1092,48 @@ const handleSortChange = ({ prop, order }) => {
   currentPage.value = 1 // Reset to first page on sort
   loadFiles(currentPath.value)
 }
+
+// 手写表头排序：循环 asc -> desc -> 取消，复用 handleSortChange
+const toggleSortCol = (prop) => {
+  if (sortField.value !== prop) {
+    handleSortChange({ prop, order: 'ascending' })
+  } else if (sortOrder.value === 'asc') {
+    handleSortChange({ prop, order: 'descending' })
+  } else {
+    handleSortChange({ prop, order: null })
+  }
+}
+
+// 手写表格全选
+const isAllSelected = computed(() => fileList.value.length > 0 && fileList.value.every(f => selection.value.some(s => s.id === f.id)))
+const isSomeSelected = computed(() => !isAllSelected.value && fileList.value.some(f => selection.value.some(s => s.id === f.id)))
+const toggleSelectAll = () => {
+  selection.value = isAllSelected.value ? [] : [...fileList.value]
+}
+const toggleRowSelected = (row) => {
+  fileTable.value.toggleRowSelection(row)
+}
+
+// GPagination change 适配
+const handlePageChange = ({ page, pageSize: size }) => {
+  if (size !== pageSize.value) handleSizeChange(size)
+  else handleCurrentChange(page)
+}
+
+// 工具栏 ⋯：只承载页面级操作，文件级操作一律走行尾 ⋯
+const mobileMenuItems = computed(() => {
+  const items = [
+    { label: '列表视图', command: 'view-list' },
+    { label: '网格视图', command: 'view-grid' },
+    { label: '回滚重命名', command: 'rollback', divided: true },
+    { label: '刷新', command: 'refresh' }
+  ]
+  if (props.mode === 'local') {
+    items.push({ label: '新建文件夹', command: 'mkdir' })
+    items.push({ label: '提取当前目录视频文件', command: 'extract-videos-current' })
+  }
+  return items
+})
 
 const handleSizeChange = (val) => {
   pageSize.value = val
@@ -911,12 +1158,12 @@ const handleRollbackConfirm = async ({ ids }) => {
     const api = props.mode === 'cloud' ? fileApi.cloud : fileApi.local
     const res = await api.rollbackBatch(ids)
     const data = res.data || res
-    ElMessage.success(`回滚完成：成功 ${data.success || 0} 个，失败 ${data.failed || 0} 个`)
+    toast.success(`回滚完成：成功 ${data.success || 0} 个，失败 ${data.failed || 0} 个`)
     rollbackDialogVisible.value = false
     if (props.mode === 'cloud') await refreshCloud(true)
     else refresh()
   } catch (e) {
-    ElMessage.error('回滚失败: ' + (e.message || '未知错误'))
+    toast.error('回滚失败: ' + (e.message || '未知错误'))
   }
 }
 
@@ -947,7 +1194,7 @@ const handleSearch = async () => {
          fileList.value = res.data.map(f => ({ ...f, id: f.path }))
     }
   } catch (e) {
-    ElMessage.error('搜索失败')
+    toast.error('搜索失败')
   } finally {
     loading.value = false
   }
@@ -974,10 +1221,10 @@ const finishRename = async (row) => {
     } else {
       await api.rename({ file_id: row.id, file_name: row.renameValue, parent_cid: currentPath.value, old_name: row.name })
     }
-    ElMessage.success('重命名成功')
+    toast.success('重命名成功')
     if (props.mode === 'cloud') await refreshCloud(true); else refresh()
   } catch (e) {
-    ElMessage.error('重命名失败')
+    toast.error('重命名失败')
   }
 }
 
@@ -1023,27 +1270,53 @@ const handleGridClick = (file, isCtrl, isShift) => {
   }
 }
 
+// 长按进多选（仅增强；重命名/删除仍走常显 ⋯）——交互规范 §6.4
+let longPressTimer = null
+let longPressStart = null
+const longPressFired = { value: false }
+
+const onRowPointerDown = (event, row) => {
+  if (!isMobile.value || event.pointerType !== 'touch' || !row) return
+  longPressFired.value = false
+  longPressStart = { x: event.clientX, y: event.clientY }
+  clearTimeout(longPressTimer)
+  longPressTimer = setTimeout(() => {
+    longPressFired.value = true
+    if (!selection.value.some(s => s.id === row.id)) {
+      selection.value = [...selection.value, row]
+    }
+    navigator.vibrate?.(10)
+  }, 500)
+}
+const onRowPointerMove = (event) => {
+  if (!longPressStart) return
+  if (Math.hypot(event.clientX - longPressStart.x, event.clientY - longPressStart.y) > 10) {
+    clearTimeout(longPressTimer)
+  }
+}
+const onRowPointerUp = () => {
+  clearTimeout(longPressTimer)
+  longPressStart = null
+  setTimeout(() => { longPressFired.value = false }, 700)
+}
+const onRowPointerCancel = () => {
+  clearTimeout(longPressTimer)
+  longPressStart = null
+}
+
 // Context Menu
 const handleContextMenu = (row, column, event) => {
   // 兼容 grid view 的 contextmenu (column is null)
   const e = event || column // if grid, 3rd arg is event
+  // 长按进多选后吞掉 Android 系统菜单，不再叠加应用菜单；鼠标右键行为不变
   if (e) e.preventDefault()
-  
-  contextRow.value = row
-  // Select the row if not selected
-  if (!selection.value.find(s => s.id === row.id)) {
-    // If list view, table handles selection visually but we need to sync
-    // For grid view, we must handle it
-    if (viewMode.value === 'grid') {
-        selection.value = [row]
-    } else {
-        // Table selection is handled by el-table usually
-        // But right click on unselected row should select it
-        fileTable.value.clearSelection()
-        fileTable.value.toggleRowSelection(row, true)
-    }
+  if (longPressFired.value) {
+    longPressFired.value = false
+    return
   }
-  
+
+  setActiveRow(row)
+
   // 先显示菜单（在视口外），以便获取实际尺寸
   menuLeft.value = -9999
   menuTop.value = -9999
@@ -1111,21 +1384,31 @@ const handleBatchRenameConfirm = async ({ items, mode }) => {
       await fileApi.cloud.batchRename(payload)
     }
     batchRenameVisible.value = false
-    ElMessage.success('批量重命名完成')
+    toast.success('批量重命名完成')
     if (props.mode === 'cloud') await refreshCloud(true)
     else refresh()
   } catch (e) {
-    ElMessage.error(e?.message || '批量重命名失败')
+    toast.error(e?.message || '批量重命名失败')
   }
 }
 
 const triggerAction = (action) => {
   contextMenuVisible.value = false
-  if (!contextRow.value && !selection.value.length) return
-  
-  const target = contextRow.value
-  
-  if (action === 'batch-rename') {
+  const pageActions = ['view-list', 'view-grid', 'rollback', 'refresh', 'mkdir', 'extract-videos-current']
+  if (!activeRow.value && !selection.value.length && !pageActions.includes(action)) return
+
+  const target = activeRow.value
+
+  if (action === 'view-list' || action === 'view-grid') {
+    viewMode.value = action === 'view-list' ? 'list' : 'grid'
+    userPickedView.value = true
+  } else if (action === 'rollback') {
+    openRollbackDialog()
+  } else if (action === 'refresh') {
+    props.mode === 'cloud' ? refreshCloud(true) : refresh()
+  } else if (action === 'mkdir') {
+    showMkdir()
+  } else if (action === 'batch-rename') {
     // 统一使用批量重命名对话框，支持单个或多个文件
     batchRenameVisible.value = true
   } else if (action === 'download-one') {
@@ -1141,6 +1424,8 @@ const triggerAction = (action) => {
     const files = selection.value.length ? selection.value : [target]
     emit('clipboard-cut', files, props.mode)
   } else if (action === 'paste') {
+    // 粘贴在剪贴板为空时置灰，不执行
+    if (!canPaste.value) return
     // Paste to current directory
     emit('paste-files', currentPath.value)
   } else if (action === 'extract-videos') {
@@ -1159,11 +1444,11 @@ const triggerAction = (action) => {
 }
 
 const handleDelete = async () => {
-  const files = selection.value.length ? selection.value : [contextRow.value]
+  const files = selection.value.length ? selection.value : [activeRow.value]
   if (!files.length) return
   
   try {
-    await ElMessageBox.confirm(`确定删除 ${files.length} 个文件吗?`, '提示', { type: 'warning' })
+    await confirmDialog(`确定删除 ${files.length} 个文件吗?`, '提示', { type: 'warning' })
     const api = props.customApi || (props.mode === 'cloud' ? fileApi.cloud : fileApi.local)
     if (props.mode === 'local') {
       const res = await api.delete({ paths: files.map(f => f.path) })
@@ -1172,10 +1457,10 @@ const handleDelete = async () => {
       const res = await api.delete({ file_ids: files.map(f => f.id).join(','), files })
       if (res && res.success === false) throw new Error(res.message || '删除失败')
     }
-    ElMessage.success('删除成功')
+    toast.success('删除成功')
     if (props.mode === 'cloud') await refreshCloud(true); else refresh()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || '删除失败')
+    if (e !== 'cancel') toast.error(e?.message || '删除失败')
   }
 }
 
@@ -1195,24 +1480,14 @@ const handleExtractVideos = async () => {
       (data.deletedDirs > 0 ? `，清理 ${data.deletedDirs} 个空目录` : '')
 
     if (data.movedCount > 0 && lastExtractHistoryIds.value.length > 0) {
-      ElMessageBox.alert(msg, '提取视频文件', {
-        confirmButtonText: '确定',
-        type: 'success',
-        dangerouslyUseHTMLString: true,
-        showCancelButton: true,
-        cancelButtonText: '撤销操作',
-        distinguishCancelAndClose: true
-      }).catch(action => {
-        if (action === 'cancel') {
-          handleRollbackExtract()
-        }
-      })
+      extractResultMsg.value = msg
+      extractResultVisible.value = true
     } else {
-      ElMessage.success(msg)
+      toast.success(msg)
     }
     refresh()
   } catch (e) {
-    ElMessage.error(e?.response?.data?.message || e?.message || '提取视频文件失败')
+    toast.error(e?.response?.data?.message || e?.message || '提取视频文件失败')
   } finally {
     extractVideoLoading.value = false
   }
@@ -1221,15 +1496,20 @@ const handleExtractVideos = async () => {
 const handleRollbackExtract = async () => {
   if (!lastExtractHistoryIds.value.length) return
   try {
-    await ElMessageBox.confirm('确定要撤销本次提取操作吗？视频文件将被移回原位', '确认撤销', { type: 'warning' })
+    await confirmDialog('确定要撤销本次提取操作吗？视频文件将被移回原位', '确认撤销', { type: 'warning' })
     const res = await fileApi.local.rollbackExtractVideos(lastExtractHistoryIds.value)
     const data = res.data || res
-    ElMessage.success(`撤销完成：成功 ${data.success} 个，失败 ${data.failed} 个`)
+    toast.success(`撤销完成：成功 ${data.success} 个，失败 ${data.failed} 个`)
     lastExtractHistoryIds.value = []
     refresh()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || '撤销失败')
+    if (e !== 'cancel') toast.error(e?.message || '撤销失败')
   }
+}
+
+const handleExtractResultRollback = () => {
+  extractResultVisible.value = false
+  handleRollbackExtract()
 }
 
 const downloadSingle = async (row) => {
@@ -1250,9 +1530,9 @@ const downloadSingle = async (row) => {
         desktopOptions.accountId = props.customApi?.__accountId
       }
       await api.download(row.id, null, desktopOptions)
-      ElMessage.success(`文件「${row.name}」已加入下载队列`)
+      toast.success(`文件「${row.name}」已加入下载队列`)
     } catch (e) {
-      ElMessage.error('下载失败: ' + (e.message || '未知错误'))
+      toast.error('下载失败: ' + (e.message || '未知错误'))
     }
     return
   }
@@ -1269,10 +1549,7 @@ const downloadSingle = async (row) => {
     link.click()
     document.body.removeChild(link)
 
-    ElMessage.success({
-      message: `文件「${row.name}」已开始下载`,
-      duration: 3000
-    })
+    toast.success(`文件「${row.name}」已开始下载`, 3000)
     return
   }
 
@@ -1293,10 +1570,10 @@ const downloadSingle = async (row) => {
       try {
         const json = JSON.parse(text)
         downloadManager.failTask(task.id, json.message || '下载失败')
-        ElMessage.error(json.message || '下载失败')
+        toast.error(json.message || '下载失败')
       } catch(e) {
         downloadManager.failTask(task.id, '下载失败')
-        ElMessage.error('下载失败')
+        toast.error('下载失败')
       }
       return
     }
@@ -1326,34 +1603,43 @@ const downloadSingle = async (row) => {
     window.URL.revokeObjectURL(url)
 
     downloadManager.completeTask(task.id)
-    ElMessage.success({
-      message: `文件「${row.name}」下载已开始`,
-      duration: 3000
-    })
+    toast.success(`文件「${row.name}」下载已开始`, 3000)
   } catch (e) {
     downloadManager.failTask(task.id, e.message || '未知错误')
-    ElMessage.error('下载失败: ' + (e.message || '未知错误'))
+    toast.error('下载失败: ' + (e.message || '未知错误'))
   }
 }
+const mkdirVisible = ref(false)
+const mkdirName = ref('')
 const showMkdir = () => {
-  ElMessageBox.prompt('请输入文件夹名称', '新建文件夹', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消'
-  }).then(async ({ value }) => {
-    if (value) {
-      try {
-        await fileApi.local.mkdir({ path: currentPath.value, name: value })
-        refresh()
-      } catch(e) {
-        ElMessage.error('创建失败')
-      }
-    }
-  })
+  mkdirName.value = ''
+  mkdirVisible.value = true
+}
+const handleMkdirConfirm = async () => {
+  const value = mkdirName.value
+  if (!value) return
+  try {
+    await fileApi.local.mkdir({ path: currentPath.value, name: value })
+    mkdirVisible.value = false
+    refresh()
+  } catch(e) {
+    toast.error('创建失败')
+  }
 }
 
 // Drag & Drop
-const fileTable = ref(null)
+// 手写文件表格的选择适配层：API 对齐原 el-table
+const fileTable = ref({
+  clearSelection: () => { selection.value = [] },
+  toggleRowSelection: (row, selected) => {
+    const idx = selection.value.findIndex(s => s.id === row.id)
+    const shouldSelect = selected === undefined ? idx === -1 : !!selected
+    if (shouldSelect && idx === -1) selection.value.push(row)
+    else if (!shouldSelect && idx !== -1) selection.value.splice(idx, 1)
+  }
+})
 const tableContainer = ref(null)
+const rootRef = ref(null)
 const selectionBox = ref({
   visible: false,
   startX: 0,
@@ -1364,6 +1650,9 @@ const selectionBox = ref({
   height: 0,
   isCtrl: false
 })
+const boxDragBaseSelection = ref([])
+const boxDragToggledIds = ref(new Set())
+const boxDragEverIds = ref(new Set())
 const lastSelectedIndex = ref(-1)
 
 // Add class to rows for identification
@@ -1422,9 +1711,9 @@ const handleContainerMouseDown = (event) => {
   // Ignore clicks on interactive elements
   if (event.target.closest('.file-name-cell') || 
       event.target.closest('.file-card') || 
-      event.target.closest('.el-checkbox') || 
-      event.target.closest('.el-input') || 
-      event.target.closest('.el-table__header-wrapper') ||
+      event.target.closest('.fb-checkbox') ||
+      event.target.closest('.fb-rename-input') ||
+      event.target.closest('.fb-thead') ||
       event.target.tagName === 'INPUT' ||
       event.target.tagName === 'BUTTON') {
       return
@@ -1451,6 +1740,11 @@ const handleContainerMouseDown = (event) => {
      }
   }
 
+  // Snapshot selection state for box-drag (fixes items lost on scroll)
+  boxDragBaseSelection.value = [...selection.value]
+  boxDragToggledIds.value = new Set()
+  boxDragEverIds.value = new Set()
+
   document.addEventListener('mousemove', handleMouseMove)
   document.addEventListener('mouseup', handleMouseUp)
 }
@@ -1475,6 +1769,9 @@ const handleMouseMove = (event) => {
 
 const handleMouseUp = () => {
   selectionBox.value.visible = false
+  boxDragBaseSelection.value = []
+  boxDragToggledIds.value = new Set()
+  boxDragEverIds.value = new Set()
   document.removeEventListener('mousemove', handleMouseMove)
   document.removeEventListener('mouseup', handleMouseUp)
 }
@@ -1482,9 +1779,9 @@ const handleMouseUp = () => {
 const updateSelectionByBox = () => {
   const container = tableContainer.value
   const isGrid = viewMode.value === 'grid'
-  const rows = isGrid ? container.querySelectorAll('.file-card') : container.querySelectorAll('.el-table__row')
+  const rows = isGrid ? container.querySelectorAll('.file-card') : container.querySelectorAll('.fb-row')
   const containerRect = container.getBoundingClientRect()
-  
+
   // Box rect in viewport coordinates
   const absBox = {
       left: containerRect.left + selectionBox.value.left,
@@ -1492,62 +1789,46 @@ const updateSelectionByBox = () => {
       right: containerRect.left + selectionBox.value.left + selectionBox.value.width,
       bottom: containerRect.top + selectionBox.value.top + selectionBox.value.height
   }
-  
-  // Collect new selection
-  const newSelection = []
-  // If ctrl is pressed, we keep existing selection and toggle
-  // But standard behavior for rubberband with ctrl is usually add to selection
-  // Here we simplify: if ctrl, we add; if not, we replace.
-  
-  // Current selection map for quick lookup
-  const currentSelMap = new Set(selection.value.map(s => s.id))
-  
-  rows.forEach((rowEl, index) => {
-      const rowRect = rowEl.getBoundingClientRect()
-      
-      const isIntersecting = !(rowRect.right < absBox.left || 
-                             rowRect.left > absBox.right || 
-                             rowRect.bottom < absBox.top || 
-                             rowRect.top > absBox.bottom)
-                             
-      const item = fileList.value[index]
-      if (!item) return
 
-      if (selectionBox.value.isCtrl) {
-          if (isIntersecting) {
-             // If intersecting and ctrl, toggle or add? Windows Explorer toggles.
-             // Let's implement add for simplicity or toggle if we want full fidelity.
-             // Actually, toggling during drag is tricky because it flickers.
-             // Usually, initial state matters.
-             // Let's just Add to selection.
-             if (!currentSelMap.has(item.id)) {
-                 newSelection.push(item)
-             }
-          }
-      } else {
-          if (isIntersecting) {
-             newSelection.push(item)
-          }
+  // IDs currently intersecting the box
+  const currentIds = new Set()
+  rows.forEach((rowEl) => {
+      const rowRect = rowEl.getBoundingClientRect()
+      const isIntersecting = !(rowRect.right < absBox.left ||
+                             rowRect.left > absBox.right ||
+                             rowRect.bottom < absBox.top ||
+                             rowRect.top > absBox.bottom)
+      if (isIntersecting) {
+          const item = fileList.value[Array.from(rows).indexOf(rowEl)]
+          if (item) currentIds.add(item.id)
       }
   })
-  
+
   if (selectionBox.value.isCtrl) {
-      // Merge newSelection into selection.value
-      newSelection.forEach(item => {
-          if (!selection.value.some(s => s.id === item.id)) {
-              selection.value.push(item)
-          }
-      })
+    // Ctrl+drag: toggle each item once when it first enters the box
+    currentIds.forEach((id) => {
+      if (!boxDragToggledIds.value.has(id)) {
+        boxDragToggledIds.value.add(id)
+        const idx = selection.value.findIndex(s => s.id === id)
+        if (idx !== -1) {
+          selection.value.splice(idx, 1)
+        } else {
+          const item = fileList.value.find(f => f.id === id)
+          if (item) selection.value.push(item)
+        }
+      }
+    })
   } else {
-      // Replace
-      // Only update if changed to avoid reactivity loop issues if any
-      // But we are in a mousemove, so performance matters.
-      // Vue 3 reactivity is fast enough.
-      // But we need to keep previously selected items if they are still in box?
-      // Yes, newSelection contains all items in box.
-      selection.value = newSelection
+    // Normal drag: accumulate any item that ever entered the box on top of base selection
+    currentIds.forEach((id) => boxDragEverIds.value.add(id))
+    const baseMap = new Set(boxDragBaseSelection.value.map(s => s.id))
+    const everMap = boxDragEverIds.value
+    selection.value = [
+      ...boxDragBaseSelection.value.filter(s => !everMap.has(s.id)),
+      ...fileList.value.filter(f => everMap.has(f.id))
+    ]
   }
-  
+
   // Sync with table if list view
   if (!isGrid && fileTable.value) {
       fileTable.value.clearSelection()
@@ -1583,7 +1864,7 @@ const onDropOnRow = (event, targetRow) => {
       // Prevent dropping into itself or its own subfolder
       const isSelfDrop = sourceFiles.some(f => f.id === targetId || f.path === targetPath)
       if (isSelfDrop) {
-        ElMessage.warning('不能将文件夹移动到自身或其子文件夹中')
+        toast.warning('不能将文件夹移动到自身或其子文件夹中')
         return
       }
       
@@ -1631,583 +1912,51 @@ const onDropOnPath = (event, targetPathItem) => {
 }
 
 // Expose refresh
-defineExpose({ refresh, loadFiles, refreshCloud })
+defineExpose({ refresh, loadFiles, refreshCloud, resetToRoot })
 
-const isMobile = ref(false)
+const onKeyDown = (event) => {
+  if (event.key === 'a' && event.ctrlKey) {
+    // Don't steal Ctrl+A from text inputs
+    const tag = event.target?.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+    event.preventDefault()
+    toggleSelectAll()
+  }
+}
 
 onMounted(() => {
-  isMobile.value = window.innerWidth <= 768
-  window.addEventListener('resize', () => {
-      isMobile.value = window.innerWidth <= 768
-  })
+  document.addEventListener('keydown', onKeyDown, true)
   loadFiles(props.mode === 'local' ? 'root' : '0')
 })
+// 断点切回手机且用户未显式选过视图时回到卡片；首次进入本来就是 grid（视觉规范 §4.5）
+watch(isMobile, (mobile) => {
+  if (mobile && !userPickedView.value) viewMode.value = 'grid'
+})
+watch(
+  () => `${props.customApi?.__cloudKind || ''}:${props.customApi?.__accountId || ''}:${props.customApi?.__rootId || ''}`,
+  (next, previous) => {
+    if (props.mode === 'cloud' && previous && next !== previous) resetToRoot()
+  }
+)
+onBeforeUnmount(() => {
+  clearTimeout(longPressTimer)
+  document.removeEventListener('keydown', onKeyDown, true)
+})
 </script>
-
-<style scoped lang="scss">
-.file-browser {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--pure-white);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
-}
-
-// =====================================================
-// Modern Browser Header
-// =====================================================
-.browser-header-modern {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  background: var(--gray-50);
-  border-bottom: var(--shadow-border);
-  
-  // Breadcrumb Section
-  .breadcrumb-section {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 32px;
-    flex: 1;
-    min-width: 200px;
-    
-    .home-btn {
-      background: var(--pure-white);
-      border: var(--shadow-border);
-      color: var(--gray-900);
-      transition: all var(--transition-fast);
-      flex-shrink: 0;
-      
-      &:hover {
-        background: var(--gray-900);
-        color: var(--pure-white);
-        border-color: var(--gray-900);
-        transform: scale(1.05);
-      }
-    }
-    
-    .breadcrumbs-modern {
-      flex: 1;
-      min-width: 0;
-      
-      :deep(.el-breadcrumb__item) {
-        .el-breadcrumb__inner {
-          font-size: 0.875rem;
-          color: var(--gray-500);
-          font-weight: 500;
-          transition: color var(--transition-fast);
-        }
-        
-        &:last-child .el-breadcrumb__inner {
-          color: var(--gray-900);
-          font-weight: 600;
-        }
-      }
-      
-      .crumb-link {
-        cursor: pointer;
-        padding: var(--space-1) var(--space-2);
-        border-radius: var(--radius-sm);
-        transition: all var(--transition-fast);
-        
-        &:hover {
-          color: var(--link-blue);
-          background: rgba(0, 114, 245, 0.08);
-        }
-      }
-    }
-    
-    .mobile-path {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      flex: 1;
-      min-width: 0;
-      
-      .path-icon {
-        color: var(--link-blue);
-        font-size: 1.125rem;
-        flex-shrink: 0;
-      }
-      
-      .path-name {
-        font-size: 0.9375rem;
-        font-weight: 600;
-        color: var(--gray-900);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-    }
-  }
-  
-  // Actions Bar
-  .actions-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-    width: auto;
-    
-    .filter-group {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-2);
-    }
-    
-    .filter-select, .filter-input {
-      max-width: 180px;
-      :deep(.el-input__wrapper) {
-        border-radius: var(--radius-md);
-        background: var(--pure-white);
-        box-shadow: var(--shadow-border);
-        border: none;
-        transition: all var(--transition-base);
-        
-        &:hover {
-          box-shadow: var(--shadow-border), 0 0 0 1px var(--link-blue);
-        }
-        
-        &.is-focus {
-          box-shadow: 0 0 0 1px var(--link-blue), 0 0 0 3px rgba(0, 114, 245, 0.1);
-        }
-        
-        .el-input__inner {
-          font-size: 0.875rem;
-          color: var(--gray-900);
-        }
-      }
-    }
-    
-    .action-group {
-      display: flex;
-      gap: var(--space-2);
-      
-      .el-button {
-        border-radius: var(--radius-sm);
-        font-weight: 500;
-        transition: all var(--transition-fast);
-        
-        &:hover {
-          transform: translateY(-1px);
-          box-shadow: var(--shadow-subtle);
-        }
-        
-        .el-icon {
-          margin-right: var(--space-1);
-        }
-      }
-    }
-    
-    .search-input-modern {
-      flex: 1;
-      min-width: 200px;
-      max-width: 320px;
-      
-      :deep(.el-input__wrapper) {
-        border-radius: var(--radius-md);
-        background: var(--pure-white);
-        box-shadow: var(--shadow-border);
-        border: none;
-        transition: all var(--transition-base);
-        
-        &:hover {
-          box-shadow: var(--shadow-border), 0 0 0 1px var(--link-blue);
-        }
-        
-        &.is-focus {
-          box-shadow: 0 0 0 1px var(--link-blue), 0 0 0 3px rgba(0, 114, 245, 0.1);
-        }
-        
-        .el-input__prefix {
-          color: var(--gray-500);
-        }
-        
-        .el-input__inner {
-          font-size: 0.875rem;
-          color: var(--gray-900);
-          
-          &::placeholder {
-            color: var(--gray-400);
-          }
-        }
-      }
-    }
-    
-    .utility-buttons {
-      display: flex;
-      gap: var(--space-2);
-      
-      .utility-btn {
-        background: var(--pure-white);
-        border: var(--shadow-border);
-        color: var(--gray-600);
-        transition: all var(--transition-fast);
-        
-        &:hover {
-          background: var(--gray-900);
-          color: var(--pure-white);
-          border-color: var(--gray-900);
-          transform: scale(1.05);
-          box-shadow: var(--shadow-subtle);
-        }
-      }
-    }
-  }
-}
-
-.file-name-cell {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  
-  .file-name-text {
-    color: var(--gray-900);
-    font-weight: 500;
-  }
-}
-
-.file-icon {
-  margin-right: 8px;
-  color: var(--color-warning);
-}
-
-.context-menu {
-  position: fixed;
-  background: var(--pure-white);
-  border: var(--shadow-border);
-  box-shadow: var(--shadow-elevated);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) 0;
-  z-index: 2000;
-  min-width: 160px;
-  max-width: 250px;
-  opacity: 1;
-  transform: scale(1);
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
-}
-
+<style scoped>
 .context-menu[style*="-9999"] {
   opacity: 0;
   pointer-events: none;
 }
 
-.menu-item {
-  padding: 10px 20px;
-  cursor: pointer;
-  font-size: 14px;
-  color: var(--gray-600);
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-  user-select: none;
-}
-
-.menu-item:hover:not(.disabled) {
-  background: rgba(0, 114, 245, 0.08);
-  color: var(--link-blue);
-  padding-left: 24px;
-}
-
-.menu-item.disabled {
-  color: var(--gray-400);
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.menu-item.disabled:hover {
-  background: transparent;
-  padding-left: 20px;
-}
-
-.menu-item.delete {
-  color: var(--color-error);
-}
-
-.menu-item.delete:hover {
-  background: var(--color-error-light);
-  color: var(--color-error);
-}
-
-.menu-divider {
-  height: 1px;
-  background: var(--gray-100);
-  margin: var(--space-1) var(--space-2);
-}
-
-.table-container {
-  position: relative;
-  flex: 1;
-  width: 100%;
-  overflow: hidden;
-  user-select: none;
-  background: var(--pure-white);
-}
-
-.selection-box {
-    position: absolute;
-    border: 1px solid var(--link-blue);
-    background-color: rgba(0, 114, 245, 0.15);
-    z-index: 9999;
-    pointer-events: none;
-    border-radius: var(--radius-sm);
-  }
-  
-// =====================================================
-// Grid View Styles
-// =====================================================
-.grid-view-container {
-  height: 100%;
-  overflow-y: auto;
-  padding: var(--space-4);
-  background: var(--pure-white);
-  
-  // Custom scrollbar
-  &::-webkit-scrollbar {
-    width: 8px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background-color: var(--gray-100);
-    border-radius: var(--radius-sm);
-  }
-  &::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .empty-state {
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .file-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: var(--space-4);
-    align-content: start;
-    padding-bottom: var(--space-5);
-    
-    .file-card {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: var(--space-4);
-      border: 1px solid transparent;
-      border-radius: var(--radius-lg);
-      cursor: pointer;
-      transition: all var(--transition-fast);
-      background: var(--pure-white);
-      height: 160px;
-      user-select: none;
-      
-      &:hover {
-        background-color: var(--gray-50);
-        box-shadow: var(--shadow-card);
-        
-        .file-info .file-name {
-          color: var(--link-blue);
-        }
-      }
-      
-      &.is-selected {
-        background-color: rgba(0, 114, 245, 0.08);
-        border-color: var(--link-blue);
-        
-        .file-info .file-name {
-          color: var(--link-blue);
-          font-weight: 600;
-        }
-      }
-      
-      .file-icon-wrapper {
-        width: 64px;
-        height: 64px;
-        margin-bottom: var(--space-3);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: transform var(--transition-fast);
-        flex-shrink: 0;
-        
-        .file-icon {
-          font-size: 3.5rem;
-          color: var(--gray-500);
-        }
-      }
-      
-      .file-info {
-        width: 100%;
-        text-align: center;
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        
-        .file-name-wrapper {
-          width: 100%;
-          margin-bottom: var(--space-1);
-          display: flex;
-          justify-content: center;
-          align-items: flex-start;
-          flex: 1;
-        }
-        
-        .file-name {
-          font-size: 0.9375rem;
-          color: var(--gray-900);
-          line-height: 1.4;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          -webkit-box-orient: vertical;
-        }
-        
-        .file-meta {
-          font-size: 0.75rem;
-          color: var(--gray-500);
-          margin-top: auto;
-        }
-      }
-      
-      .selection-check {
-        position: absolute;
-        top: var(--space-2);
-        right: var(--space-2);
-        width: 20px;
-        height: 20px;
-        background: var(--link-blue);
-        border-radius: var(--radius-full);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--pure-white);
-        font-size: 12px;
-      }
-    }
-  }
-}
-
-// =====================================================
-// Pagination Bar
-// =====================================================
-.pagination-bar {
-  padding: var(--space-3) var(--space-4);
-  background: var(--gray-50);
-  border-top: var(--shadow-border);
-  display: flex;
-  justify-content: center;
-}
-
-// =====================================================
-// Responsive Styles
-// =====================================================
-@media (max-width: 768px) {
-  .browser-header-modern {
-    padding: var(--space-2) var(--space-3);
-    
-    .actions-bar {
-      width: 100%;
-      
-      .search-input-modern {
-        max-width: none;
-        order: -1;
-        width: 100%;
-      }
-    }
-  }
-  
-  .grid-view-container {
-    padding: var(--space-3);
-    
-    .file-grid {
-      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-      gap: var(--space-2);
-      
-      .file-card {
-        height: 130px;
-        padding: var(--space-3);
-        
-        .file-icon-wrapper {
-          width: 48px;
-          height: 48px;
-          margin-bottom: var(--space-2);
-          
-          .file-icon {
-            font-size: 2.5rem;
-          }
-        }
-        
-        .file-info .file-name {
-          font-size: 0.8125rem;
-        }
-      }
-    }
-  }
-}
-
-// Element Plus overrides for table
-:deep(.el-table) {
-  --el-table-border-color: var(--gray-100);
-  
-  .el-table__header-wrapper {
-    th.el-table__cell {
-      background: var(--gray-50);
-      color: var(--gray-500);
-      font-weight: 600;
-      font-size: 0.6875rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-  }
-  
-  .el-table__row {
-    td.el-table__cell {
-      color: var(--gray-600);
-    }
-    
-    &:hover {
-      td.el-table__cell {
-        background-color: var(--gray-50) !important;
-      }
-    }
-  }
-  
-  .el-table__row.is-selected {
-    td.el-table__cell {
-      background-color: rgba(0, 114, 245, 0.08) !important;
-    }
-  }
-}
-
-:deep(.el-radio-button__inner) {
-  background: var(--pure-white);
-  border-color: var(--gray-100);
-  color: var(--gray-600);
-  
-  &:hover {
-    color: var(--link-blue);
-  }
-}
-
-:deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
-  background: var(--gray-900);
-  border-color: var(--gray-900);
-  color: var(--pure-white);
-  box-shadow: none;
-}
-
-// Responsive visibility utilities
 @media (max-width: 768px) {
   .hidden-xs-only {
     display: none !important;
+  }
+  /* 长按多选：抑制 iOS 长按拷贝/查询气泡；桌面端不生效 */
+  [data-longpress-select] {
+    -webkit-touch-callout: none;
+    user-select: none;
   }
 }
 

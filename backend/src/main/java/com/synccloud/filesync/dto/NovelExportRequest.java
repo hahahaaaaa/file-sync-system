@@ -12,4 +12,5 @@ public class NovelExportRequest {
     private List<Long> articleIds;
 
     private NovelExportJob.Format format = NovelExportJob.Format.MARKDOWN;
+    private boolean applyContentRules;
 }

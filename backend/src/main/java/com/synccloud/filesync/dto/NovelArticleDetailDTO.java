@@ -26,6 +26,11 @@ public class NovelArticleDetailDTO {
     private Long coverSizeBytes;
     private String status;
     private Long wordCount;
+    private Double pornRate;
+    /** CRAWL / LAZY：在线阅读按需入库的书为 LAZY。 */
+    private String fetchMode;
+    /** LAZY 书最近一次拉目录的时间；阅读器据此决定是否实时刷新目录。 */
+    private LocalDateTime catalogFetchedAt;
     private int chapterCount;
     private String contentText;
     private String contentHtml;

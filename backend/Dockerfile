@@ -1,35 +1,22 @@
-FROM eclipse-temurin:17-jdk-alpine as build
+FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /app
 
-# 安装 Maven
-RUN apk add --no-cache maven
+# G09: 构建上下文改为仓库根。聚合 POM 先安装 reader-engine 的两个本地 jar，
+# 再按 reactor 顺序编译 reader-engine -> backend。
+COPY pom.xml ./pom.xml
+COPY reader-engine/pom.xml ./reader-engine/pom.xml
+COPY backend/pom.xml ./backend/pom.xml
+COPY reader-engine/src ./reader-engine/src
+COPY backend/src ./backend/src
 
-# 配置 Maven 仓库
-RUN mkdir -p /root/.m2 && \
-    echo '<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0" \
-    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" \
-    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 \
-    https://maven.apache.org/xsd/settings-1.0.0.xsd"> \
-    <mirrors> \
-        <mirror> \
-            <id>local-nexus</id> \
-            <mirrorOf>*</mirrorOf> \
-            <url>https://repo1.maven.org/maven2</url> \
-        </mirror> \
-    </mirrors> \
-</settings>' > /root/.m2/settings.xml
-
-COPY pom.xml .
-COPY src ./src
-
-RUN mvn clean package -DskipTests
+RUN mvn -B clean package -DskipTests -pl backend -am
 
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 
 RUN apk add --no-cache curl
 
-COPY --from=build /app/target/*.jar app.jar
+COPY --from=build /app/backend/target/*.jar app.jar
 
 EXPOSE 8080
 

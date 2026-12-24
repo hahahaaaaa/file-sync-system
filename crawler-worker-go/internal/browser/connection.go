@@ -18,6 +18,8 @@ type RecoveryOptions struct {
 	RestartWait time.Duration
 	Backoff     time.Duration
 	OnStatus    func(status, profileID, cdpURL, lastError string)
+	// ProxyOverride 是后端下发的有效代理，启动 Profile 前写入 Profile；空表示直连。
+	ProxyOverride string
 }
 
 type RemoteBrowser struct {
@@ -29,6 +31,7 @@ type RemoteBrowser struct {
 	Page             playwright.Page
 	ManagerProfileID string
 	CDPURL           string
+	Proxy            string
 }
 
 func OpenRemote(ctx context.Context, cfg config.Config, bundle SessionBundle, siteCode, profileID string) (*RemoteBrowser, error) {
@@ -42,7 +45,7 @@ func OpenRemote(ctx context.Context, cfg config.Config, bundle SessionBundle, si
 
 func OpenRemoteWithRecovery(ctx context.Context, cfg config.Config, bundle SessionBundle, siteCode, profileID string, recovery RecoveryOptions) (*RemoteBrowser, error) {
 	manager := NewManagerClient(cfg)
-	profile, err := manager.EnsureProfile(ctx, cfg, bundle, siteCode, profileID)
+	profile, err := manager.EnsureProfile(ctx, cfg, bundle, siteCode, profileID, recovery.ProxyOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +93,11 @@ func OpenRemoteWithRecovery(ctx context.Context, cfg config.Config, bundle Sessi
 }
 
 func connectProfile(cfg config.Config, manager *ManagerClient, bundle SessionBundle, profile Profile) (*RemoteBrowser, error) {
+	if strings.TrimSpace(profile.Proxy) == "" {
+		if refreshed, err := manager.GetProfile(context.Background(), profile.ID); err == nil && refreshed.ID != "" {
+			profile = refreshed
+		}
+	}
 	pw, err := playwright.Run()
 	if err != nil {
 		return nil, err
@@ -133,6 +141,7 @@ func connectProfile(cfg config.Config, manager *ManagerClient, bundle SessionBun
 		Page:             page,
 		ManagerProfileID: profile.ID,
 		CDPURL:           profile.CDPURL,
+		Proxy:            profile.Proxy,
 	}, nil
 }
 

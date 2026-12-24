@@ -155,15 +155,16 @@ public class SyncBlacklistService {
             end = end.withHour(23).withMinute(59).withSecond(59);
         }
 
+        // 只查文件名单（scope=FILE）：V40 起采集作品名单复用同一张表，不能混进同步页面
         List<FileFilterList> items;
         if (start != null && end != null) {
-            items = filterListRepository.findByListTypeAndCreatedAtBetweenOrderByCreatedAtDesc(listType, start, end);
+            items = filterListRepository.findFileScopedByListTypeAndCreatedAtBetweenOrderByCreatedAtDesc(listType, start, end);
         } else if (start != null) {
-            items = filterListRepository.findByListTypeAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(listType, start);
+            items = filterListRepository.findFileScopedByListTypeAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(listType, start);
         } else if (end != null) {
-            items = filterListRepository.findByListTypeAndCreatedAtLessThanEqualOrderByCreatedAtDesc(listType, end);
+            items = filterListRepository.findFileScopedByListTypeAndCreatedAtLessThanEqualOrderByCreatedAtDesc(listType, end);
         } else {
-            items = filterListRepository.findByListTypeOrderByCreatedAtDesc(listType);
+            items = filterListRepository.findFileScopedByListTypeOrderByCreatedAtDesc(listType);
         }
 
         if (keyword == null || keyword.isBlank()) {
@@ -237,11 +238,11 @@ public class SyncBlacklistService {
         if (taskId == null) {
             return getBlacklist();
         }
-        List<FileFilterList> taskList = filterListRepository.findBySyncTaskId(taskId).stream()
+        List<FileFilterList> taskList = filterListRepository.findFileScopedBySyncTaskId(taskId).stream()
                 .filter(f -> f.getListType() == FileFilterList.ListType.BLACKLIST)
                 .toList();
         Set<String> taskFileIds = taskList.stream().map(FileFilterList::getFileId).collect(Collectors.toSet());
-        List<FileFilterList> globalList = filterListRepository.findByListType(FileFilterList.ListType.BLACKLIST).stream()
+        List<FileFilterList> globalList = filterListRepository.findFileScopedByListType(FileFilterList.ListType.BLACKLIST).stream()
                 .filter(f -> !taskFileIds.contains(f.getFileId()))
                 .toList();
         List<FileFilterList> merged = new ArrayList<>(taskList);
@@ -256,11 +257,11 @@ public class SyncBlacklistService {
         if (taskId == null) {
             return getWhitelist();
         }
-        List<FileFilterList> taskList = filterListRepository.findBySyncTaskId(taskId).stream()
+        List<FileFilterList> taskList = filterListRepository.findFileScopedBySyncTaskId(taskId).stream()
                 .filter(f -> f.getListType() == FileFilterList.ListType.WHITELIST)
                 .toList();
         Set<String> taskFileIds = taskList.stream().map(FileFilterList::getFileId).collect(Collectors.toSet());
-        List<FileFilterList> globalList = filterListRepository.findByListType(FileFilterList.ListType.WHITELIST).stream()
+        List<FileFilterList> globalList = filterListRepository.findFileScopedByListType(FileFilterList.ListType.WHITELIST).stream()
                 .filter(f -> !taskFileIds.contains(f.getFileId()))
                 .toList();
         List<FileFilterList> merged = new ArrayList<>(taskList);
@@ -274,13 +275,13 @@ public class SyncBlacklistService {
     public Set<String> buildBlacklistForTask(Long taskId) {
         Set<String> ids = new HashSet<>();
         if (taskId != null) {
-            filterListRepository.findBySyncTaskId(taskId).stream()
+            filterListRepository.findFileScopedBySyncTaskId(taskId).stream()
                     .filter(f -> f.getListType() == FileFilterList.ListType.BLACKLIST)
                     .map(FileFilterList::getFileId)
                     .filter(Objects::nonNull)
                     .forEach(ids::add);
         }
-        filterListRepository.findByListType(FileFilterList.ListType.BLACKLIST).stream()
+        filterListRepository.findFileScopedByListType(FileFilterList.ListType.BLACKLIST).stream()
                 .map(FileFilterList::getFileId)
                 .filter(Objects::nonNull)
                 .forEach(ids::add);

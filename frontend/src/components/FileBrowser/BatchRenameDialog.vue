@@ -1,263 +1,258 @@
 <template>
-  <el-dialog
+  <GDialog
     v-model="dialogVisible"
-    width="900px"
-    class="batch-rename-dialog vercel-dialog"
-    :show-close="false"
-    :close-on-click-modal="false"
+    :title="files.length > 1 ? '批量重命名' : '重命名'"
+    width="760px"
+    :close-on-overlay="false"
     @close="handleClose"
   >
-    <template #header>
-      <div class="dialog-header">
-        <span class="dialog-title">批量重命名</span>
-        <div class="dialog-actions">
-          <el-button link @click="handleCancel" class="close-btn">
-            <el-icon><Close /></el-icon>
-          </el-button>
-        </div>
-      </div>
-    </template>
-
-    <div class="batch-rename-body">
-      <div class="left-panel">
-        <div class="quick-rules-section" v-if="renameRules.length > 0">
-          <div class="section-label">常用组合</div>
-          <div class="quick-rule-tags">
-            <el-tag
+    <div class="flex h-[520px] -m-5 max-md:flex-col max-md:h-auto max-[768px]:max-h-[70dvh] max-md:overflow-y-auto">
+      <!-- 左侧面板：规则配置 -->
+      <div class="w-[45%] max-md:w-full p-5 shadow-[1px_0_0_0_rgba(0,0,0,0.08)] max-md:shadow-[0_1px_0_0_rgba(0,0,0,0.08)] overflow-y-auto bg-white">
+        <div v-if="renameRules.length > 0" class="mb-4">
+          <div class="text-xs text-gray-500 mb-2 uppercase tracking-wider font-semibold">常用组合</div>
+          <div class="flex flex-wrap gap-2">
+            <span
               v-for="(rule, index) in renameRules.slice(0, 5)"
               :key="rule.id"
-              class="quick-rule-tag vercel-tag-blue"
+              class="inline-flex items-center gap-1 rounded-pill bg-badge-blue-bg text-badge-blue-text text-xs font-medium pl-2.5 pr-1.5 py-0.5 cursor-pointer transition-all hover:-translate-y-px hover:shadow-subtle"
               @click="handleApplyQuickRule(rule)"
-              closable
-              @close.stop="handleDeleteRule(index)"
             >
               {{ rule.name.length > 12 ? rule.name.slice(0, 12) + '...' : rule.name }}
-            </el-tag>
+              <button
+                type="button"
+                class="flex items-center justify-center w-3.5 h-3.5 rounded-pill transition-colors hover:bg-badge-blue-text/10"
+                @click.stop="handleDeleteRule(index)"
+              >
+                <X :size="10" />
+              </button>
+            </span>
           </div>
         </div>
 
-        <div class="rules-vertical-list">
+        <div class="mt-4">
           <div
             v-for="(rule, index) in ruleList"
             :key="rule.id"
-            class="rule-card vercel-card"
+            class="rounded-md shadow-border mb-5 bg-white overflow-hidden transition-shadow hover:shadow-card"
           >
-            <div class="rule-card-header">
-              <span class="rule-index">规则 {{ index + 1 }}</span>
-              <el-button
-                link
-                size="small"
-                class="remove-rule-btn"
-                @click="handleRemoveRule(index)"
+            <div class="flex items-center justify-between px-4 py-3 bg-gray-50 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+              <span class="text-sm font-semibold text-gray-900">规则 {{ index + 1 }}</span>
+              <button
+                type="button"
+                class="inline-flex items-center px-2 py-1 h-7 text-[13px] rounded-sm text-gray-500 transition-colors hover:text-danger-text hover:bg-danger-light disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-500"
                 :disabled="ruleList.length === 1"
+                @click="handleRemoveRule(index)"
               >
-                <el-icon><Delete /></el-icon> 删除
-              </el-button>
+                <Trash2 :size="13" class="mr-1" /> 删除
+              </button>
             </div>
 
-            <div class="rule-card-body">
-              <div class="form-row">
-                <label class="form-label">选择重命名规则</label>
-                <div class="form-control">
-                  <el-select v-model="rule.type" @change="onRuleTypeChange(rule)" placeholder="选择规则类型">
-                    <el-option label="查找替换" value="replace" />
-                    <el-option label="添加字符" value="add" />
-                    <el-option label="删除字符" value="delete" />
-                    <el-option label="编号规则" value="numbering" />
-                    <el-option label="大小写转换" value="case" />
-                  </el-select>
-                </div>
+            <div class="p-4">
+              <div class="mb-3">
+                <label class="g-label">选择重命名规则</label>
+                <GSelect
+                  v-model="rule.type"
+                  :options="[
+                    { label: '查找替换', value: 'replace' },
+                    { label: '添加字符', value: 'add' },
+                    { label: '删除字符', value: 'delete' },
+                    { label: '编号规则', value: 'numbering' },
+                    { label: '大小写转换', value: 'case' }
+                  ]"
+                  placeholder="选择规则类型"
+                  @change="onRuleTypeChange(rule)"
+                />
               </div>
 
               <template v-if="rule.type === 'replace'">
-                <div class="form-row">
-                  <label class="form-label">查找类型</label>
-                  <div class="form-control">
-                    <el-select v-model="rule.config.scope" @change="buildPreview" placeholder="选择查找类型">
-                      <el-option label="常规查找" value="name" />
-                      <el-option label="正则查找" value="regex" />
-                      <el-option label="扩展名查找" value="ext" />
-                    </el-select>
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">查找类型</label>
+                  <GSelect
+                    v-model="rule.config.scope"
+                    :options="[
+                      { label: '常规查找', value: 'name' },
+                      { label: '正则查找', value: 'regex' },
+                      { label: '扩展名查找', value: 'ext' }
+                    ]"
+                    placeholder="选择查找类型"
+                    @change="buildPreview"
+                  />
                 </div>
-                <div class="form-row">
-                  <label class="form-label">查找字符</label>
-                  <div class="form-control">
-                    <el-input
-                      v-model="rule.config.find"
-                      placeholder="最多输入 255 个字"
-                      @input="buildPreview"
-                    />
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">查找字符</label>
+                  <GInput
+                    v-model="rule.config.find"
+                    placeholder="最多输入 255 个字"
+                    @input="buildPreview"
+                  />
                 </div>
-                <div class="form-row">
-                  <label class="form-label">替换为</label>
-                  <div class="form-control">
-                    <el-input
-                      v-model="rule.config.replace"
-                      placeholder="最多输入 255 个字"
-                      @input="buildPreview"
-                    />
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">替换为</label>
+                  <GInput
+                    v-model="rule.config.replace"
+                    placeholder="最多输入 255 个字"
+                    @input="buildPreview"
+                  />
                 </div>
-                <div class="checkbox-row">
-                  <el-checkbox v-model="rule.config.matchCase" @change="buildPreview">
+                <div class="flex flex-col gap-2.5 mt-3">
+                  <GCheckbox v-model="rule.config.matchCase" @change="buildPreview">
                     匹配大小写字母
-                  </el-checkbox>
-                  <el-checkbox v-model="rule.config.matchFirst" @change="buildPreview">
+                  </GCheckbox>
+                  <GCheckbox v-model="rule.config.matchFirst" @change="buildPreview">
                     仅匹配第一个 (文件名中如有多个)
-                  </el-checkbox>
+                  </GCheckbox>
                 </div>
               </template>
 
               <template v-else-if="rule.type === 'add'">
-                <div class="form-row">
-                  <label class="form-label">插入位置</label>
-                  <div class="form-control">
-                    <el-select v-model="rule.config.position" @change="buildPreview" placeholder="选择位置">
-                      <el-option label="开头" value="start" />
-                      <el-option label="结尾" value="end" />
-                      <el-option label="指定位置" value="index" />
-                    </el-select>
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">插入位置</label>
+                  <GSelect
+                    v-model="rule.config.position"
+                    :options="[
+                      { label: '开头', value: 'start' },
+                      { label: '结尾', value: 'end' },
+                      { label: '指定位置', value: 'index' }
+                    ]"
+                    placeholder="选择位置"
+                    @change="buildPreview"
+                  />
                 </div>
-                <div class="form-row" v-if="rule.config.position === 'index'">
-                  <label class="form-label">插入索引</label>
-                  <div class="form-control">
-                    <el-input-number v-model="rule.config.index" :min="0" @change="buildPreview" controls-position="right" />
-                  </div>
+                <div class="mb-3" v-if="rule.config.position === 'index'">
+                  <label class="g-label">插入索引</label>
+                  <GInputNumber v-model="rule.config.index" :min="0" @change="buildPreview" />
                 </div>
-                <div class="form-row">
-                  <label class="form-label">添加内容</label>
-                  <div class="form-control">
-                    <el-input
-                      v-model="rule.config.content"
-                      placeholder="输入要添加的字符"
-                      @input="buildPreview"
-                    />
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">添加内容</label>
+                  <GInput
+                    v-model="rule.config.content"
+                    placeholder="输入要添加的字符"
+                    @input="buildPreview"
+                  />
                 </div>
               </template>
 
               <template v-else-if="rule.type === 'delete'">
-                <div class="form-row">
-                  <label class="form-label">删除位置</label>
-                  <div class="form-control">
-                    <el-select v-model="rule.config.position" @change="buildPreview" placeholder="选择位置">
-                      <el-option label="开头 N 个" value="start" />
-                      <el-option label="结尾 N 个" value="end" />
-                      <el-option label="指定范围" value="index" />
-                    </el-select>
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">删除位置</label>
+                  <GSelect
+                    v-model="rule.config.position"
+                    :options="[
+                      { label: '开头 N 个', value: 'start' },
+                      { label: '结尾 N 个', value: 'end' },
+                      { label: '指定范围', value: 'index' }
+                    ]"
+                    placeholder="选择位置"
+                    @change="buildPreview"
+                  />
                 </div>
-                <div class="form-row" v-if="rule.config.position === 'index'">
-                  <label class="form-label">起始位置</label>
-                  <div class="form-control">
-                    <el-input-number v-model="rule.config.index" :min="0" @change="buildPreview" controls-position="right" />
-                  </div>
+                <div class="mb-3" v-if="rule.config.position === 'index'">
+                  <label class="g-label">起始位置</label>
+                  <GInputNumber v-model="rule.config.index" :min="0" @change="buildPreview" />
                 </div>
-                <div class="form-row">
-                  <label class="form-label">删除数量</label>
-                  <div class="form-control">
-                    <el-input-number v-model="rule.config.deleteCount" :min="1" @change="buildPreview" controls-position="right" />
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">删除数量</label>
+                  <GInputNumber v-model="rule.config.deleteCount" :min="1" @change="buildPreview" />
                 </div>
               </template>
 
               <template v-else-if="rule.type === 'numbering'">
-                <div class="form-row">
-                  <label class="form-label">模板</label>
-                  <div class="form-control">
-                    <el-input
+                <div class="mb-3">
+                  <label class="g-label">模板</label>
+                  <div class="flex items-center gap-2">
+                    <GInput
                       v-model="rule.config.template"
+                      class="flex-1"
                       placeholder="{name}-{index}"
                       @input="buildPreview"
-                    >
-                      <template #append>
-                        <el-tooltip content="可用变量：{name} 原名，{index} 编号" placement="top">
-                          <el-icon><InfoFilled /></el-icon>
-                        </el-tooltip>
-                      </template>
-                    </el-input>
+                    />
+                    <Info
+                      :size="15"
+                      class="text-gray-400 shrink-0 cursor-help"
+                      title="可用变量：{name} 原名，{index} 编号"
+                    />
                   </div>
                 </div>
-                <div class="form-row-inline">
-                  <div class="form-row-half">
-                    <label class="form-label">起始编号</label>
-                    <div class="form-control">
-                      <el-input-number v-model="rule.config.start" :min="0" @change="buildPreview" controls-position="right" />
-                    </div>
+                <div class="grid grid-cols-2 gap-4 mb-3">
+                  <div>
+                    <label class="g-label">起始编号</label>
+                    <GInputNumber v-model="rule.config.start" :min="0" @change="buildPreview" />
                   </div>
-                  <div class="form-row-half">
-                    <label class="form-label">位数</label>
-                    <div class="form-control">
-                      <el-input-number v-model="rule.config.digit" :min="1" :max="6" @change="buildPreview" controls-position="right" />
-                    </div>
+                  <div>
+                    <label class="g-label">位数</label>
+                    <GInputNumber v-model="rule.config.digit" :min="1" :max="6" @change="buildPreview" />
                   </div>
                 </div>
               </template>
 
               <template v-else-if="rule.type === 'case'">
-                <div class="form-row">
-                  <label class="form-label">转换类型</label>
-                  <div class="form-control">
-                    <el-radio-group v-model="rule.config.type" @change="buildPreview">
-                      <el-radio label="lower">全部小写</el-radio>
-                      <el-radio label="upper">全部大写</el-radio>
-                    </el-radio-group>
-                  </div>
+                <div class="mb-3">
+                  <label class="g-label">转换类型</label>
+                  <GRadioGroup v-model="rule.config.type" @change="buildPreview">
+                    <GRadio value="lower" label="全部小写" />
+                    <GRadio value="upper" label="全部大写" />
+                  </GRadioGroup>
                 </div>
               </template>
             </div>
           </div>
 
-          <el-button class="add-rule-btn-bottom vercel-btn-secondary" @click="handleAddRule('replace')" block>
-            <el-icon><Plus /></el-icon> 继续添加规则
-          </el-button>
-        </div>
-
-        <div class="form-item checkbox-group" style="margin-top: 16px;">
-          <el-checkbox v-model="ignoreExtension" @change="buildPreview">
-            忽略扩展名（保持后缀不变）
-          </el-checkbox>
-        </div>
-
-        <div class="rule-extension">
-          <el-button
-            type="primary"
-            plain
-            size="default"
-            @click="showSaveRuleDialog = true"
-            class="save-rule-btn vercel-btn-secondary"
+          <button
+            type="button"
+            class="mt-3 w-full h-10 inline-flex items-center justify-center rounded-sm border border-dashed border-gray-200 bg-gray-50 text-gray-600 text-[13px] transition-colors hover:border-link hover:text-link hover:bg-info-light/50"
+            @click="handleAddRule('replace')"
           >
-            <el-icon><Plus /></el-icon>
+            <Plus :size="14" class="mr-1.5" /> 继续添加规则
+          </button>
+        </div>
+
+        <div class="mt-4">
+          <GCheckbox v-model="ignoreExtension" @change="buildPreview">
+            忽略扩展名（保持后缀不变）
+          </GCheckbox>
+        </div>
+
+        <div class="mt-5 pt-4 border-t border-dashed border-gray-200">
+          <button
+            type="button"
+            class="w-full h-9 inline-flex items-center justify-center gap-2 rounded-sm text-[13px] font-medium bg-info-light text-link border border-link/20 transition-colors hover:bg-link hover:border-link hover:text-white"
+            @click="showSaveRuleDialog = true"
+          >
+            <Plus :size="14" />
             <span>将规则添加到常用组合</span>
-          </el-button>
+          </button>
         </div>
       </div>
 
-      <div class="right-panel">
-        <div class="preview-header">
-          <span class="preview-title">预览</span>
-          <span class="preview-count">{{ previewList.length }} 个文件</span>
+      <!-- 右侧面板：预览 -->
+      <div class="w-[55%] max-md:w-full flex flex-col bg-gray-50">
+        <div class="flex items-center justify-between px-4 py-3 bg-white shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+          <span class="text-sm font-semibold text-gray-900">预览</span>
+          <span class="text-xs text-gray-500">{{ previewList.length }} 个文件</span>
         </div>
 
-        <div class="preview-list" v-if="previewList.length > 0">
+        <div v-if="previewList.length > 0" class="flex-1 overflow-y-auto p-4 max-md:max-h-[50vh]">
           <div
             v-for="(item, index) in previewList"
             :key="item.id"
-            class="preview-item vercel-card"
-            :class="{ 'is-modified': item.from !== item.to }"
+            class="bg-white rounded-md px-4 py-3 mb-2 shadow-border transition-all hover:bg-gray-50"
+            :class="{ 'ring-1 ring-link bg-info-light/40 hover:bg-info-light/40': item.from !== item.to }"
           >
-            <div class="preview-file-info">
-              <el-icon class="file-icon"><Folder v-if="item.isDir" /><Document v-else /></el-icon>
-              <div class="name-comparison">
-                <span class="old-name" :title="item.from">{{ item.from }}</span>
-                <el-icon class="arrow-icon"><Right /></el-icon>
-                <el-input
+            <div class="flex items-center gap-3">
+              <Folder v-if="item.isDir" :size="18" class="text-gray-500 shrink-0" />
+              <FileIcon v-else :size="18" class="text-gray-500 shrink-0" />
+              <div class="flex-1 flex items-center gap-3 min-w-0">
+                <span class="flex-1 text-[13px] text-gray-500 truncate line-through opacity-70" :title="item.from">{{ item.from }}</span>
+                <ArrowRight
+                  :size="14"
+                  class="shrink-0"
+                  :class="item.from !== item.to ? 'text-link' : 'text-gray-500'"
+                />
+                <GInput
                   v-model="item.to"
                   size="small"
-                  class="new-name-input"
+                  class="flex-1 min-w-0"
                   placeholder="输入新文件名"
                   @change="handleManualRename(index, item.to)"
                 />
@@ -266,40 +261,36 @@
           </div>
         </div>
 
-        <el-empty v-else description="暂无文件" />
+        <GEmpty v-else description="暂无文件" />
       </div>
     </div>
 
     <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="handleCancel" class="vercel-btn-secondary">取消</el-button>
-        <el-button type="primary" @click="handleSubmit" :disabled="!hasChanges" class="vercel-btn-primary">
-          确定
-        </el-button>
-      </div>
+      <GButton @click="handleCancel">取消</GButton>
+      <GButton type="primary" :disabled="!hasChanges" @click="handleSubmit">确定</GButton>
     </template>
+  </GDialog>
 
-    <!-- Save Rule Dialog -->
-    <el-dialog v-model="showSaveRuleDialog" title="保存重命名规则" width="400px" append-to-body class="vercel-dialog">
-      <el-form label-width="80px">
-        <el-form-item label="规则名称">
-          <el-input v-model="ruleNameInput" placeholder="输入规则名称，如：删除前缀" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showSaveRuleDialog = false" class="vercel-btn-secondary">取消</el-button>
-        <el-button type="primary" @click="handleSaveRule" class="vercel-btn-primary">保存</el-button>
-      </template>
-    </el-dialog>
-  </el-dialog>
+  <!-- Save Rule Dialog -->
+  <GDialog v-model="showSaveRuleDialog" title="保存重命名规则" width="480px">
+    <label class="g-label">规则名称</label>
+    <GInput v-model="ruleNameInput" placeholder="输入规则名称，如：删除前缀" @enter="handleSaveRule" />
+    <template #footer>
+      <GButton @click="showSaveRuleDialog = false">取消</GButton>
+      <GButton type="primary" @click="handleSaveRule">保存</GButton>
+    </template>
+  </GDialog>
 </template>
 
 <script setup>
 import { ref, computed, watch } from 'vue'
 import {
-  Folder, Document, InfoFilled, Plus, Delete, Close, Right
-} from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+  Folder, File as FileIcon, Info, Plus, Trash2, X, ArrowRight
+} from 'lucide-vue-next'
+import { toast } from '@/utils/toast'
+import {
+  GButton, GCheckbox, GDialog, GEmpty, GInput, GInputNumber, GRadio, GRadioGroup, GSelect
+} from '@/components/ui'
 import { renameRuleApi } from '@/api/renameRules'
 
 const props = defineProps({
@@ -375,7 +366,7 @@ const loadRenameRules = async () => {
 
 const handleSaveRule = async () => {
   if (!ruleNameInput.value.trim()) {
-    ElMessage.warning('请输入规则名称')
+    toast.warning('请输入规则名称')
     return
   }
 
@@ -394,13 +385,13 @@ const handleSaveRule = async () => {
       await loadRenameRules()
       showSaveRuleDialog.value = false
       ruleNameInput.value = ''
-      ElMessage.success('规则保存成功')
+      toast.success('规则保存成功')
     } else {
-      ElMessage.error(res?.message || '保存失败')
+      toast.error(res?.message || '保存失败')
     }
   } catch (e) {
     console.error('保存重命名规则失败:', e)
-    ElMessage.error('保存失败：' + (e?.message || '网络错误'))
+    toast.error('保存失败：' + (e?.message || '网络错误'))
   }
 }
 
@@ -425,12 +416,12 @@ const handleApplyRule = (rule) => {
   }
   ignoreExtension.value = rule.ignoreExtension
   buildPreview()
-  ElMessage.success(`已应用规则：${rule.name}`)
+  toast.success(`已应用规则：${rule.name}`)
 }
 
 const handleApplyQuickRule = (rule) => {
   handleApplyRule(rule)
-  ElMessage.success(`已应用规则: ${rule.name}`)
+  toast.success(`已应用规则: ${rule.name}`)
 }
 
 const handleDeleteRule = async (index) => {
@@ -442,11 +433,11 @@ const handleDeleteRule = async (index) => {
     if (res && res.success) {
       await loadRenameRules()
     } else {
-      ElMessage.error(res?.message || '删除失败')
+      toast.error(res?.message || '删除失败')
     }
   } catch (e) {
     console.error('删除重命名规则失败:', e)
-    ElMessage.error('删除失败：' + (e?.message || '网络错误'))
+    toast.error('删除失败：' + (e?.message || '网络错误'))
   }
 }
 
@@ -611,7 +602,7 @@ const handleManualRename = (index, newName) => {
 const handleSubmit = async () => {
   const items = previewList.value.filter(i => i && i.from !== i.to)
   if (!items.length) {
-    ElMessage.info('没有需要重命名的文件')
+    toast.info('没有需要重命名的文件')
     dialogVisible.value = false
     return
   }
@@ -627,424 +618,3 @@ const handleClose = () => {
   emit('close')
 }
 </script>
-
-<style scoped lang="scss">
-.batch-rename-dialog {
-  :deep(.el-dialog__header) {
-    margin: 0;
-    padding: 0;
-    border-bottom: var(--shadow-border);
-  }
-
-  :deep(.el-dialog__body) {
-    padding: 0;
-  }
-
-  :deep(.el-dialog__footer) {
-    border-top: var(--shadow-border);
-    padding: var(--space-4) var(--space-5);
-  }
-
-  .dialog-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--space-4) var(--space-5);
-    background: var(--pure-white);
-
-    .dialog-title {
-      font-size: 1rem;
-      font-weight: 600;
-      color: var(--gray-900);
-    }
-
-    .dialog-actions {
-      display: flex;
-      align-items: center;
-      gap: var(--space-3);
-      
-      .close-btn {
-        color: var(--gray-500);
-        
-        &:hover {
-          color: var(--gray-900);
-        }
-      }
-    }
-  }
-
-  .batch-rename-body {
-    display: flex;
-    height: 520px;
-    overflow: hidden;
-  }
-
-  .left-panel {
-    width: 45%;
-    padding: var(--space-5);
-    border-right: var(--shadow-border);
-    overflow-y: auto;
-    background: var(--pure-white);
-
-    .quick-rules-section {
-      margin-bottom: var(--space-4);
-
-      .section-label {
-        font-size: 0.75rem;
-        color: var(--gray-500);
-        margin-bottom: var(--space-2);
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        font-weight: 600;
-      }
-
-      .quick-rule-tags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2);
-
-        .quick-rule-tag {
-          cursor: pointer;
-          transition: all var(--transition-fast);
-
-          &:hover {
-            transform: translateY(-1px);
-            box-shadow: var(--shadow-subtle);
-          }
-        }
-      }
-    }
-
-    .rules-vertical-list {
-      margin-top: var(--space-4);
-
-      .rule-card {
-        border: var(--shadow-border);
-        border-radius: var(--radius-md);
-        padding: 0;
-        margin-bottom: var(--space-5);
-        background: var(--pure-white);
-        transition: all var(--transition-fast);
-        overflow: hidden;
-
-        &:hover {
-          border-color: var(--link-blue);
-          box-shadow: var(--shadow-card);
-        }
-
-        .rule-card-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: var(--space-3) var(--space-4);
-          background: var(--gray-50);
-          border-bottom: var(--shadow-border);
-
-          .rule-index {
-            font-size: 0.875rem;
-            font-weight: 600;
-            color: var(--gray-900);
-          }
-
-          .remove-rule-btn {
-            color: var(--gray-500);
-            padding: 4px 8px;
-            height: 28px;
-            font-size: 0.8125rem;
-            border-radius: var(--radius-sm);
-            transition: all var(--transition-fast);
-
-            &:hover:not(.is-disabled) {
-              color: var(--color-error);
-              background-color: var(--color-error-light);
-            }
-
-            &.is-disabled {
-              color: var(--gray-400);
-              opacity: 0.6;
-              cursor: not-allowed;
-            }
-
-            .el-icon {
-              margin-right: 4px;
-            }
-          }
-        }
-
-        .rule-card-body {
-          padding: var(--space-4);
-
-          .form-row {
-            display: flex;
-            flex-direction: row;
-            align-items: center;
-            height: 40px;
-            margin-bottom: var(--space-3);
-
-            .form-label {
-              width: 110px;
-              font-size: 0.8125rem;
-              color: var(--gray-600);
-              text-align: left;
-              flex-shrink: 0;
-              white-space: nowrap;
-              padding-right: var(--space-3);
-            }
-
-            .form-control {
-              flex: 1;
-              max-width: 240px;
-
-              .el-select,
-              .el-input,
-              .el-input-number {
-                width: 100%;
-              }
-            }
-          }
-
-          .form-row-inline {
-            display: flex;
-            gap: var(--space-4);
-            margin-bottom: var(--space-3);
-            padding-left: 0;
-
-            .form-row-half {
-              display: flex;
-              align-items: center;
-
-              .form-label {
-                width: 50px;
-                font-size: 0.8125rem;
-                color: var(--gray-600);
-                text-align: right;
-                flex-shrink: 0;
-                white-space: nowrap;
-                padding-right: var(--space-2);
-              }
-
-              .form-control {
-                width: 80px;
-
-                .el-input-number {
-                  width: 100%;
-                }
-              }
-            }
-          }
-
-          .checkbox-row {
-            padding-left: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            margin-top: var(--space-3);
-
-            .el-checkbox {
-              margin-right: 0;
-              font-size: 0.8125rem;
-              height: 24px;
-              display: flex;
-              align-items: center;
-              padding-left: 4px;
-
-              .el-checkbox__label {
-                font-size: 0.8125rem;
-                color: var(--gray-600);
-              }
-            }
-          }
-        }
-      }
-
-      .add-rule-btn-bottom {
-        margin-top: var(--space-3);
-        height: 40px;
-        border: 1px dashed var(--gray-200);
-        background: var(--gray-50);
-        color: var(--gray-600);
-        font-size: 0.8125rem;
-        border-radius: var(--radius-sm);
-        transition: all var(--transition-fast);
-
-        &:hover {
-          border-color: var(--link-blue);
-          color: var(--link-blue);
-          background: rgba(0, 114, 245, 0.05);
-        }
-
-        .el-icon {
-          margin-right: 6px;
-        }
-      }
-    }
-
-    .rule-extension {
-      margin-top: var(--space-5);
-      padding-top: var(--space-4);
-      border-top: 1px dashed var(--gray-200);
-
-      .save-rule-btn {
-        width: 100%;
-        height: 36px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: var(--space-2);
-        border-radius: var(--radius-sm);
-        font-size: 0.8125rem;
-        font-weight: 500;
-        transition: all var(--transition-fast);
-        background: rgba(0, 114, 245, 0.08);
-        border: 1px solid rgba(0, 114, 245, 0.2);
-        color: var(--link-blue);
-
-        &:hover {
-          background: var(--link-blue);
-          border-color: var(--link-blue);
-          color: var(--pure-white);
-        }
-      }
-    }
-  }
-
-  .right-panel {
-    width: 55%;
-    display: flex;
-    flex-direction: column;
-    background: var(--gray-50);
-
-    .preview-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: var(--space-3) var(--space-4);
-      background: var(--pure-white);
-      border-bottom: var(--shadow-border);
-
-      .preview-title {
-        font-size: 0.875rem;
-        font-weight: 600;
-        color: var(--gray-900);
-      }
-
-      .preview-count {
-        font-size: 0.75rem;
-        color: var(--gray-500);
-      }
-    }
-
-    .preview-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: var(--space-4);
-
-      .preview-item {
-        background: var(--pure-white);
-        border-radius: var(--radius-md);
-        padding: var(--space-3) var(--space-4);
-        margin-bottom: var(--space-2);
-        border: var(--shadow-border);
-        transition: all var(--transition-fast);
-
-        &:hover {
-          border-color: var(--gray-200);
-          background: var(--gray-50);
-        }
-
-        &.is-modified {
-          border-color: var(--link-blue);
-          background: rgba(0, 114, 245, 0.04);
-
-          .arrow-icon {
-            color: var(--link-blue);
-          }
-        }
-
-        .preview-file-info {
-          display: flex;
-          align-items: center;
-          gap: var(--space-3);
-
-          .file-icon {
-            font-size: 1.125rem;
-            color: var(--gray-500);
-            flex-shrink: 0;
-          }
-
-          .name-comparison {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            gap: var(--space-3);
-            min-width: 0;
-
-            .old-name {
-              flex: 1;
-              font-size: 0.8125rem;
-              color: var(--gray-500);
-              overflow: hidden;
-              text-overflow: ellipsis;
-              white-space: nowrap;
-              text-decoration: line-through;
-              opacity: 0.7;
-            }
-
-            .arrow-icon {
-              font-size: 0.875rem;
-              color: var(--gray-500);
-              flex-shrink: 0;
-            }
-
-            .new-name-input {
-              flex: 1;
-              min-width: 0;
-
-              :deep(.el-input__inner) {
-                font-size: 0.8125rem;
-                color: var(--gray-900);
-                font-weight: 500;
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-3);
-}
-
-// Mobile responsive
-@media (max-width: 768px) {
-  .batch-rename-dialog {
-    :deep(.el-dialog) {
-      width: 95% !important;
-      margin: 0 auto;
-    }
-    
-    .batch-rename-body {
-      flex-direction: column;
-      height: auto;
-      max-height: 70vh;
-      overflow-y: auto;
-    }
-    
-    .left-panel,
-    .right-panel {
-      width: 100%;
-      border-right: none;
-      border-bottom: var(--shadow-border);
-      max-height: 50vh;
-    }
-    
-    .right-panel {
-      border-bottom: none;
-    }
-  }
-}
-</style>

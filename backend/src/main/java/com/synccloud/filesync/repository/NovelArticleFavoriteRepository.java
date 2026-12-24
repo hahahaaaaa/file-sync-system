@@ -15,5 +15,7 @@ public interface NovelArticleFavoriteRepository extends JpaRepository<NovelArtic
 
     void deleteByUserIdAndArticleId(Long userId, Long articleId);
 
+    List<NovelArticleFavorite> findByArticleId(Long articleId);
+
     void deleteByArticleId(Long articleId);
 }

@@ -56,6 +56,15 @@ public class Cloud115UploadClient {
      */
     public String uploadFile(Path filePath, String targetDirectoryId, Consumer<Long> progressCallback,
                              Long speedLimitKBps, String resumePickCode) throws Exception {
+        return uploadFile(filePath, targetDirectoryId, progressCallback, speedLimitKBps, resumePickCode, null);
+    }
+
+    /**
+     * 上传文件（指定账号）：targetAccountId 为空时沿用当前激活账号。
+     * 备份等「按账号隔离」的链路必须显式传入，避免写到激活账号的网盘。
+     */
+    public String uploadFile(Path filePath, String targetDirectoryId, Consumer<Long> progressCallback,
+                             Long speedLimitKBps, String resumePickCode, String targetAccountId) throws Exception {
         log.info("开始上传文件: {} -> 目录ID:{}, 速度限制: {}KB/s, 断点续传: {}",
                 filePath, targetDirectoryId, speedLimitKBps != null ? speedLimitKBps : "无限制",
                 resumePickCode != null ? "是" : "否");
@@ -77,7 +86,7 @@ public class Cloud115UploadClient {
         JsonNode initResponse;
         if (resumePickCode != null && !resumePickCode.isEmpty()) {
             log.info("使用断点续传接口: pick_code={}", resumePickCode);
-            initResponse = resumeUpload(fileSize, target, sha1, resumePickCode);
+            initResponse = resumeUpload(fileSize, target, sha1, resumePickCode, targetAccountId);
         } else {
             Map<String, String> initData = new HashMap<>();
             initData.put("file_name", fileName);
@@ -87,7 +96,7 @@ public class Cloud115UploadClient {
 
             log.info("上传初始化参数: file_name={}, file_size={}, target={}", fileName, fileSize, initData.get("target"));
 
-            initResponse = baseClient.makeApiRequest("POST", "/open/upload/init", null, initData);
+            initResponse = baseClient.makeApiRequest("POST", "/open/upload/init", null, initData, false, targetAccountId);
         }
 
         if (initResponse == null) {
@@ -146,7 +155,7 @@ public class Cloud115UploadClient {
         }
 
         // Step 2: 获取上传凭证
-        JsonNode tokenResponse = baseClient.makeApiRequest("GET", "/open/upload/get_token", null, null);
+        JsonNode tokenResponse = baseClient.makeApiRequest("GET", "/open/upload/get_token", null, null, false, targetAccountId);
 
         if (tokenResponse == null || !tokenResponse.has("data")) {
             log.error("获取上传凭证失败");
@@ -408,6 +417,11 @@ public class Cloud115UploadClient {
      * 断点续传接口
      */
     public JsonNode resumeUpload(long fileSize, String target, String fileid, String pickCode) throws Exception {
+        return resumeUpload(fileSize, target, fileid, pickCode, null);
+    }
+
+    public JsonNode resumeUpload(long fileSize, String target, String fileid, String pickCode,
+                                 String targetAccountId) throws Exception {
         log.info("调用断点续传接口: fileSize={}, target={}, fileid={}, pickCode={}",
                 fileSize, target, fileid, pickCode);
 
@@ -417,7 +431,7 @@ public class Cloud115UploadClient {
         data.put("fileid", fileid);
         data.put("pick_code", pickCode);
 
-        JsonNode response = baseClient.makeApiRequest("POST", "/open/upload/resume", null, data);
+        JsonNode response = baseClient.makeApiRequest("POST", "/open/upload/resume", null, data, false, targetAccountId);
 
         if (response != null && response.has("state") && response.get("state").asBoolean()) {
             log.info("断点续传接口调用成功");

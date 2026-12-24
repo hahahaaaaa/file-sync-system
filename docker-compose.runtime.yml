@@ -1,0 +1,27 @@
+# 使用本地已构建的 JAR 镜像后端，跳过容器内 Maven 构建。
+# 用法（在含 docker-compose.yaml 的目录）：
+#   docker compose -f docker-compose.yaml -f docker-compose.runtime.yml up -d --build file-sync-backend
+# 前置：backend/target/file-sync-system-1.0.0-SNAPSHOT.jar 已由 `mvn package -DskipTests` 生成。
+services:
+  file-sync-backend:
+    image: file-sync-backend:local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.runtime
+  novel-crawler-worker:
+    image: file-sync-crawler-worker:local
+    build:
+      context: ./crawler-worker-go
+      args:
+        GOPROXY: ${GOPROXY:-https://goproxy.cn,direct}
+        PLAYWRIGHT_DRIVER_IMAGE: ${CRAWLER_WORKER_DRIVER_IMAGE:-debian:bookworm-slim}
+        HTTP_PROXY: ${CRAWLER_BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${CRAWLER_BUILD_HTTPS_PROXY:-}
+        NO_PROXY: ${CRAWLER_BUILD_NO_PROXY:-}
+  crawler-x11-click:
+    image: file-sync-crawler-x11-click:local
+    build:
+      context: ./crawler-x11-click
+      args:
+        HTTP_PROXY: ${CRAWLER_BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${CRAWLER_BUILD_HTTPS_PROXY:-}

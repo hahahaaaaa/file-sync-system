@@ -24,6 +24,8 @@ import java.util.Map;
 public class CrawlerSettingsService {
     private final CrawlerProxyRepository proxyRepository;
     private final CrawlerSessionBundleRepository sessionBundleRepository;
+    private final com.synccloud.filesync.repository.CrawlerSiteRepository siteRepository;
+    private final com.synccloud.filesync.repository.CrawlerTaskRepository taskRepository;
     private final ObjectMapper crawlerObjectMapper;
     private final CrawlerSecretService secretService;
 
@@ -45,12 +47,73 @@ public class CrawlerSettingsService {
         return proxyRepository.save(proxy);
     }
 
+    /**
+     * 删除代理。只拦截「站点代理引用」和「未结束任务（待执行/运行中/暂停）的引用」；
+     * 已结束的历史任务不算引用，否则代理基本删不掉（详情页显示「代理已删除」）。
+     */
     @Transactional
-    public CrawlerProxy testProxy(Long id) {
-        CrawlerProxy proxy = proxyRepository.findById(id).orElseThrow(() -> new BusinessException("代理不存在: " + id));
+    public void deleteProxy(Long id) {
+        CrawlerProxy proxy = proxyRepository.findById(id)
+                .orElseThrow(() -> new BusinessException("代理不存在: " + id));
+        List<String> siteRefs = siteRepository.findByProxyIdAndDeletedAtIsNull(id).stream()
+                .map(site -> "站点 " + site.getCode())
+                .toList();
+        List<String> taskRefs = taskRepository.findByProxyIdAndStatusIn(id,
+                        List.of(com.synccloud.filesync.entity.CrawlerTask.Status.PENDING,
+                                com.synccloud.filesync.entity.CrawlerTask.Status.RUNNING,
+                                com.synccloud.filesync.entity.CrawlerTask.Status.PAUSED))
+                .stream()
+                .map(task -> "任务 #" + task.getId())
+                .toList();
+        List<String> scheduledRefs = taskRepository.findByProxyIdAndScheduleEnabledTrue(id).stream()
+                .map(task -> "定时任务 #" + task.getId())
+                .toList();
+        List<String> refs = new java.util.ArrayList<>();
+        refs.addAll(siteRefs);
+        refs.addAll(taskRefs);
+        refs.addAll(scheduledRefs);
+        if (!refs.isEmpty()) {
+            throw new BusinessException("代理仍被引用，无法删除：" + String.join("、", refs)
+                    + "。请先改用其它代理或设为直连。");
+        }
+        proxyRepository.delete(proxy);
+    }
+
+    @Transactional
+    public CrawlerProxy testProxy(Long id) {        CrawlerProxy proxy = proxyRepository.findById(id).orElseThrow(() -> new BusinessException("代理不存在: " + id));
+        String target = "https://api.ipify.org?format=json";
+        long startedAt = System.currentTimeMillis();
         proxy.setLastTestAt(LocalDateTime.now());
-        proxy.setLastTestResult("pending_worker_test");
-        proxy.setLastError(null);
+        try {
+            java.net.ProxySelector selector = java.net.ProxySelector.of(
+                    new java.net.InetSocketAddress(proxy.getHost(), proxy.getPort()));
+            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                    .proxy(selector)
+                    .connectTimeout(java.time.Duration.ofSeconds(8))
+                    .build();
+            java.net.http.HttpRequest.Builder builder = java.net.http.HttpRequest.newBuilder(java.net.URI.create(target))
+                    .timeout(java.time.Duration.ofSeconds(12))
+                    .GET();
+            if (proxy.getUsername() != null && !proxy.getUsername().isBlank()) {
+                String password = secretService.decrypt(proxy.getEncryptedPassword());
+                String token = java.util.Base64.getEncoder().encodeToString(
+                        (proxy.getUsername() + ":" + (password == null ? "" : password)).getBytes(StandardCharsets.UTF_8));
+                builder.header("Proxy-Authorization", "Basic " + token);
+            }
+            java.net.http.HttpResponse<String> response = client.send(builder.build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            long cost = System.currentTimeMillis() - startedAt;
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                proxy.setLastTestResult("ok " + cost + "ms " + response.body().trim());
+                proxy.setLastError(null);
+            } else {
+                proxy.setLastTestResult("failed http " + response.statusCode() + " " + cost + "ms");
+                proxy.setLastError(response.body());
+            }
+        } catch (Exception e) {
+            proxy.setLastTestResult("failed " + (System.currentTimeMillis() - startedAt) + "ms");
+            proxy.setLastError(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
         return proxyRepository.save(proxy);
     }
 

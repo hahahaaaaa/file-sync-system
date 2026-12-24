@@ -24,5 +24,6 @@ public class DuplicateGroupDTO {
     private int fileCount;
     private String status;
     private String recommendedKeepFileId;
+    private boolean hasBlacklistedFile;
     private List<DuplicateFileDTO> files;
 }

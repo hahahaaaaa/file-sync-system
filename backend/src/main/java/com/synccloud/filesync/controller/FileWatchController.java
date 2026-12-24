@@ -10,10 +10,13 @@ import org.springframework.web.bind.annotation.*;
 /**
  * 文件监控控制器
  * 提供监控指标查询和测试功能
+ *
+ * <p>应用已配置 {@code server.servlet.context-path=/api}，这里不能再写 /api 前缀，
+ * 否则实际路径变成 {@code /api/api/file-watch/...}（2026-12-02 修复）。</p>
  */
 @Slf4j
 @RestController
-@RequestMapping("/api/file-watch")
+@RequestMapping("/file-watch")
 @RequiredArgsConstructor
 public class FileWatchController {
     

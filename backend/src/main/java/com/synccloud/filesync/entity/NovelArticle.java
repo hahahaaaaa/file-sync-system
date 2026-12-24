@@ -9,11 +9,13 @@ import jakarta.persistence.Index;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import com.synccloud.filesync.util.TextCleaner;
 
 import java.time.LocalDateTime;
 
@@ -32,6 +34,10 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class NovelArticle {
+
+    /** 内容类型：小说 / 漫画（V26 content_type）。 */
+    public static final String CONTENT_NOVEL = "novel";
+    public static final String CONTENT_COMIC = "comic";
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -56,6 +62,10 @@ public class NovelArticle {
 
     @Column(length = 255)
     private String author;
+
+    /** 书的稳定身份：normalize_title + 0x1f + normalize_author；作者为空时为 null（§B3.1）。 */
+    @Column(name = "book_key", length = 256)
+    private String bookKey;
 
     @Column(length = 128)
     private String category;
@@ -84,20 +94,46 @@ public class NovelArticle {
     @Column(name = "word_count")
     private Long wordCount;
 
+    /** 肉量百分比（0-100），来自 UAA pornRate。 */
+    @Column(name = "porn_rate")
+    private Double pornRate;
+
     @Column(name = "content_text", columnDefinition = "TEXT")
     private String contentText;
 
-    @Column(name = "content_html", columnDefinition = "TEXT")
+    /**
+     * 整本正文不再保存 HTML / Markdown（V32 删除两列），只保留 content_text；
+     * 保留瞬态字段仅为兼容既有调用方，读取恒为 null、写入不落库。
+     */
+    @Transient
     private String contentHtml;
 
-    @Column(name = "content_markdown", columnDefinition = "TEXT")
+    @Transient
     private String contentMarkdown;
+
+    /** 内容类型：novel / comic（V26，任务类型枚举不变，用本字段区分）。 */
+    @Column(name = "content_type", length = 16)
+    @Builder.Default
+    private String contentType = "novel";
+
+    /** 封面 object key（图片本体在对象存储，PG 只存 key）。 */
+    @Column(name = "cover_object_key", length = 512)
+    private String coverObjectKey;
 
     @Column(name = "content_hash", length = 128)
     private String contentHash;
 
     @Column(name = "metadata_json", columnDefinition = "TEXT")
     private String metadataJson;
+
+    /** 抓取模式：CRAWL（默认，走采集任务）/ LAZY（在线阅读按需入库）。 */
+    @Column(name = "fetch_mode", nullable = false, length = 16)
+    @Builder.Default
+    private String fetchMode = "CRAWL";
+
+    /** LAZY 书最近一次拉取目录的时间。 */
+    @Column(name = "catalog_fetched_at")
+    private LocalDateTime catalogFetchedAt;
 
     @Column(name = "first_seen_at")
     private LocalDateTime firstSeenAt;
@@ -112,8 +148,21 @@ public class NovelArticle {
 
     private LocalDateTime updatedAt;
 
+    /** 入库前去掉 PostgreSQL 不接受的控制字符（body 里偶发 \u0000）。 */
+    private void sanitizeText() {
+        title = TextCleaner.clean(title);
+        author = TextCleaner.clean(author);
+        intro = TextCleaner.clean(intro);
+        category = TextCleaner.clean(category);
+        contentText = TextCleaner.clean(contentText);
+        forumName = TextCleaner.clean(forumName);
+        sourceUrl = TextCleaner.clean(sourceUrl);
+        coverUrl = TextCleaner.clean(coverUrl);
+    }
+
     @PrePersist
     protected void onCreate() {
+        sanitizeText();
         LocalDateTime now = LocalDateTime.now();
         createdAt = now;
         updatedAt = now;
@@ -127,6 +176,7 @@ public class NovelArticle {
 
     @PreUpdate
     protected void onUpdate() {
+        sanitizeText();
         updatedAt = LocalDateTime.now();
     }
 }

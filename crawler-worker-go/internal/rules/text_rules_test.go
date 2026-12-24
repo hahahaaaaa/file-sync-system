@@ -34,6 +34,16 @@ func TestParseReplaceRulesKeepsCommonParagraphSplitFallback(t *testing.T) {
 	}
 }
 
+func TestParseTocRulesPrefersCanonicalOrder(t *testing.T) {
+	got := ParseTocRules([]map[string]any{
+		{"enable": true, "name": "old", "serialNumber": 1, "rule": "old"},
+		{"enable": true, "name": "first", "order": 0, "serialNumber": 9, "rule": "first"},
+	})
+	if len(got) != 2 || got[0].Name != "first" {
+		t.Fatalf("unexpected order: %#v", got)
+	}
+}
+
 func TestParseTocRulesConvertsSimpleLookbehindAndSkipsInvalidRules(t *testing.T) {
 	parsed := ParseTocRules([]map[string]any{
 		{"enable": true, "serialNumber": 1, "name": "toc", "rule": `(?<=[\s　]{0,4})(?:[☆★].{1,30})$`},

@@ -3,25 +3,35 @@ node_modules
 .trae
 dist
 data
+!reader-engine/src/main/java/io/legado/app/data/
 logs
 target
 __pycache__/
 *.pyc
 .idea
+.venv
+.openidea
 .vscode
 .opencode
 .claude
 .superpowers
 .playwright-mcp
+.workbuddy*
 powershell-memory
 .agents
-md
+frontend-bak
+frontend/.build-tmp
+# 构建产物备份（临时留档，统一放根目录 .tmp/，不入库）
+frontend/dist.prev-*
+docs
 
 # Environment files (contain secrets)
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
-
+.tmp*
 # IDE/Editor
 *.swp
 *.swo
@@ -30,3 +40,5 @@ md
 # OS
 .DS_Store
 Thumbs.db
+
+# 站点真实页面留档、清理备份等产物统一放根目录 .tmp/（已被 .tmp* 忽略）

@@ -83,6 +83,10 @@ public class EmbyDuplicateService {
 
     private boolean isWhitelistedByBaseCode(String baseCode) {
         if (baseCode == null || baseCode.isEmpty()) return false;
-        return filterListRepository.existsByBaseCodeAndListType(baseCode, FileFilterList.ListType.WHITELIST);
+        // 限定 scope=FILE：采集作品名单（V40）与文件名单共用一张表，不能互相命中
+        return filterListRepository
+                .findFileScopedByListTypeAndBaseCodeIn(FileFilterList.ListType.WHITELIST, List.of(baseCode))
+                .stream()
+                .anyMatch(item -> baseCode.equals(item.getBaseCode()));
     }
 }

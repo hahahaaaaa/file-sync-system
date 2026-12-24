@@ -30,4 +30,10 @@ public class CrawlerTaskCreateRequest {
     private String cronExpression;
 
     private Boolean scheduleEnabled;
+
+    /** 内容类型：novel / comic（任务类型枚举不变，用本字段区分漫画，D11）。 */
+    private String contentType = "novel";
+
+    /** 任务来源：UAA_API / MANUAL / FOLLOW / SCHEDULE（用于队列分流与额度计量）。 */
+    private String taskSource;
 }

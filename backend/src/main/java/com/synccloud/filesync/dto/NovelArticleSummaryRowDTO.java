@@ -21,6 +21,9 @@ public class NovelArticleSummaryRowDTO {
     private String coverUrl;
     private String status;
     private Long wordCount;
+    private Double pornRate;
     private LocalDateTime firstSeenAt;
     private LocalDateTime lastCrawledAt;
+    /** novel / comic：小说库要能按内容类型筛选（漫画跑同一套书库链路）。 */
+    private String contentType;
 }

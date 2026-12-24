@@ -13,8 +13,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.text.Normalizer;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -35,11 +38,11 @@ public class DuplicateFilterService {
      * 检查文件是否在白名单中
      */
     public boolean isWhitelisted(String fileId, String baseCode) {
-        if (filterListRepository.existsByFileIdAndListType(fileId, FileFilterList.ListType.WHITELIST)) {
+        if (existsFileScoped(fileId, FileFilterList.ListType.WHITELIST)) {
             return true;
         }
         if (baseCode != null && !baseCode.isEmpty()) {
-            return filterListRepository.existsByBaseCodeAndListType(baseCode, FileFilterList.ListType.WHITELIST);
+            return existsFileScopedBaseCode(baseCode, FileFilterList.ListType.WHITELIST);
         }
         return false;
     }
@@ -49,7 +52,7 @@ public class DuplicateFilterService {
      */
     public java.util.Set<String> getWhitelistedFileIds(List<String> fileIds) {
         if (fileIds == null || fileIds.isEmpty()) return java.util.Collections.emptySet();
-        return filterListRepository.findByListTypeAndFileIdIn(FileFilterList.ListType.WHITELIST, fileIds)
+        return filterListRepository.findFileScopedByListTypeAndFileIdIn(FileFilterList.ListType.WHITELIST, fileIds)
                 .stream()
                 .map(FileFilterList::getFileId)
                 .filter(Objects::nonNull)
@@ -61,7 +64,7 @@ public class DuplicateFilterService {
      */
     public java.util.Set<String> getWhitelistedBaseCodes(List<String> baseCodes) {
         if (baseCodes == null || baseCodes.isEmpty()) return java.util.Collections.emptySet();
-        return filterListRepository.findByListTypeAndBaseCodeIn(FileFilterList.ListType.WHITELIST, baseCodes)
+        return filterListRepository.findFileScopedByListTypeAndBaseCodeIn(FileFilterList.ListType.WHITELIST, baseCodes)
                 .stream()
                 .map(FileFilterList::getBaseCode)
                 .filter(s -> s != null && !s.isBlank())
@@ -73,7 +76,7 @@ public class DuplicateFilterService {
      */
     public java.util.Set<String> getBlacklistedFileIds(List<String> fileIds) {
         if (fileIds == null || fileIds.isEmpty()) return java.util.Collections.emptySet();
-        return filterListRepository.findByListTypeAndFileIdIn(FileFilterList.ListType.BLACKLIST, fileIds)
+        return filterListRepository.findFileScopedByListTypeAndFileIdIn(FileFilterList.ListType.BLACKLIST, fileIds)
                 .stream()
                 .map(FileFilterList::getFileId)
                 .filter(Objects::nonNull)
@@ -85,10 +88,41 @@ public class DuplicateFilterService {
      */
     public java.util.Set<String> getBlacklistedBaseCodes(List<String> baseCodes) {
         if (baseCodes == null || baseCodes.isEmpty()) return java.util.Collections.emptySet();
-        return filterListRepository.findByListTypeAndBaseCodeIn(FileFilterList.ListType.BLACKLIST, baseCodes)
+        return filterListRepository.findFileScopedByListTypeAndBaseCodeIn(FileFilterList.ListType.BLACKLIST, baseCodes)
                 .stream()
                 .map(FileFilterList::getBaseCode)
                 .filter(s -> s != null && !s.isBlank())
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * 文件名是云盘文件跨扫描周期的稳定身份。保留扩展名，避免同番号不同版本相互命中。
+     */
+    public String normalizeFilterFilename(String fileName) {
+        if (fileName == null || fileName.isBlank()) return "";
+        return Normalizer.normalize(fileName, Normalizer.Form.NFC)
+                .trim()
+                .toLowerCase(Locale.ROOT);
+    }
+
+    public Set<String> getWhitelistedFileNames(List<String> fileNames) {
+        return getFilterFileNames(FileFilterList.ListType.WHITELIST, fileNames);
+    }
+
+    public Set<String> getBlacklistedFileNames(List<String> fileNames) {
+        return getFilterFileNames(FileFilterList.ListType.BLACKLIST, fileNames);
+    }
+
+    private Set<String> getFilterFileNames(FileFilterList.ListType listType, List<String> fileNames) {
+        if (fileNames == null || fileNames.isEmpty()) return java.util.Collections.emptySet();
+        Set<String> candidates = fileNames.stream()
+                .map(this::normalizeFilterFilename)
+                .filter(s -> !s.isBlank())
+                .collect(Collectors.toSet());
+        return filterListRepository.findFileScopedByListType(listType).stream()
+                .map(FileFilterList::getFileName)
+                .map(this::normalizeFilterFilename)
+                .filter(candidates::contains)
                 .collect(Collectors.toSet());
     }
 
@@ -149,8 +183,16 @@ public class DuplicateFilterService {
      */
     @Transactional
     public void addToBlacklist(String fileId, String pickCode, String fileName, String reason) {
-        if (filterListRepository.existsByFileIdAndListType(fileId, FileFilterList.ListType.BLACKLIST)) {
+        if (existsFileScoped(fileId, FileFilterList.ListType.BLACKLIST)) {
             log.info("文件已在排重黑名单中: {}", fileName);
+            return;
+        }
+        String normalizedName = normalizeFilterFilename(fileName);
+        if (!normalizedName.isBlank() && filterListRepository.findFileScopedByListType(FileFilterList.ListType.BLACKLIST).stream()
+                .map(FileFilterList::getFileName)
+                .map(this::normalizeFilterFilename)
+                .anyMatch(normalizedName::equals)) {
+            log.info("同名文件已在排重黑名单中: {}", fileName);
             return;
         }
         FileFilterList blacklist = FileFilterList.builder()
@@ -163,5 +205,19 @@ public class DuplicateFilterService {
                 .build();
         filterListRepository.save(blacklist);
         log.info("添加到排重黑名单: {}", fileName);
+    }
+
+    /**
+     * 文件名单查询一律限定 scope=FILE：V40 起采集作品名单复用同一张表，
+     * 不能让作品 ID 命中排重/同步的文件判断。
+     */
+    private boolean existsFileScoped(String fileId, FileFilterList.ListType listType) {
+        return filterListRepository.findFileScopedByListTypeAndFileIdIn(listType, List.of(fileId)).stream()
+                .anyMatch(item -> fileId.equals(item.getFileId()));
+    }
+
+    private boolean existsFileScopedBaseCode(String baseCode, FileFilterList.ListType listType) {
+        return filterListRepository.findFileScopedByListTypeAndBaseCodeIn(listType, List.of(baseCode)).stream()
+                .anyMatch(item -> baseCode.equals(item.getBaseCode()));
     }
 }

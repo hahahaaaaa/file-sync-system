@@ -1,0 +1,24 @@
+# G09: 后端镜像改为仓库根 context，只保留聚合构建所需文件，
+# 避免把 .git / .tmp 书源数据 / 前端 node_modules / Go worker 打进构建上下文。
+.git
+.github
+.workbuddy*
+.tmp*
+.tmp
+md
+docs
+frontend
+crawler-worker-go
+crawler-x11-click
+crawler-browser
+115-api-docs
+*.md
+.env
+.env.*
+docker-compose*.y*ml
+grafana-dashboard.json
+prometheus.yml
+**/node_modules
+**/dist
+**/target
+**/.vite

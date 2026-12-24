@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- G04: 聚合 POM。reader-engine 为可复用内核库，backend 为 Spring Boot 应用。 -->
+    <groupId>com.synccloud</groupId>
+    <artifactId>file-sync-parent</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>File Sync Parent</name>
+
+    <modules>
+        <module>reader-engine</module>
+        <module>backend</module>
+    </modules>
+
+    <properties>
+        <java.version>17</java.version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <!-- Spring 6.1 起 @RequestParam/@PathVariable/@Param 省略名称时依赖字节码参数名；
+             不开启会导致 "Name for argument of type [...] not specified" 运行时异常 -->
+        <maven.compiler.parameters>true</maven.compiler.parameters>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <spring-boot.version>3.4.13</spring-boot.version>
+        <!-- G29: 统一版本锁定，避免 Kotlin 1.5 / 1.3 混用与依赖树冲突 -->
+        <kotlin.version>1.9.25</kotlin.version>
+        <kotlinx-coroutines.version>1.8.1</kotlinx-coroutines.version>
+        <okhttp.version>4.12.0</okhttp.version>
+        <guava.version>33.4.0-jre</guava.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- backend 原有版本通过 Spring Boot BOM 管理；reader-engine 自身显式锁版本 -->
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <!--
+                G08: 两个本地 jar 必须在任何模块的依赖解析之前进入本地仓库。
+                install-file 放在聚合 POM 的 validate 阶段（根模块先于子模块构建），
+                子模块 reader-engine 才能用普通 compile 依赖引用它们，并被
+                spring-boot-maven-plugin 打进最终 fat jar。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-install-plugin</artifactId>
+                <version>3.1.2</version>
+                <!-- 只在聚合根执行一次，子模块不继承，避免相对路径被重复拼接 -->
+                <inherited>false</inherited>
+                <executions>
+                    <execution>
+                        <id>install-rhino</id>
+                        <phase>validate</phase>
+                        <goals><goal>install-file</goal></goals>
+                        <configuration>
+                            <groupId>io.legado</groupId>
+                            <artifactId>rhino</artifactId>
+                            <version>1.7.13-1</version>
+                            <packaging>jar</packaging>
+                            <file>${project.basedir}/reader-engine/src/lib/rhino-1.7.13-1.jar</file>
+                            <generatePom>true</generatePom>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>install-xmlpull</id>
+                        <phase>validate</phase>
+                        <goals><goal>install-file</goal></goals>
+                        <configuration>
+                            <groupId>io.legado</groupId>
+                            <artifactId>xmlpull</artifactId>
+                            <version>1.1.3.1</version>
+                            <packaging>jar</packaging>
+                            <file>${project.basedir}/reader-engine/src/lib/xmlpull-1.1.3.1.jar</file>
+                            <generatePom>true</generatePom>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <version>${spring-boot.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.11.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.2.5</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.jetbrains.kotlin</groupId>
+                    <artifactId>kotlin-maven-plugin</artifactId>
+                    <version>${kotlin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+</project>

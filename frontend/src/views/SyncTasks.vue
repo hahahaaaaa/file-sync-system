@@ -1,102 +1,85 @@
 <template>
-  <div class="sync-tasks page-container">
+  <div class="space-y-6">
     <!-- Page Header -->
-    <div class="page-header">
-      <div class="page-title-section">
-        <h1 class="display-hero">同步任务管理</h1>
-        <p class="page-subtitle">管理本地与云端的文件同步任务</p>
+    <div class="flex items-start justify-between gap-4 flex-wrap">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-heading text-gray-900">同步任务管理</h1>
+        <p class="text-sm text-gray-500 mt-1">管理本地与云端的文件同步任务</p>
       </div>
-      <div class="page-actions">
-        <el-button class="btn-secondary" @click="openSchedulerStatus">
-          <LucideIcon name="Activity" size="16" />调度状态
-        </el-button>
-        <el-button class="btn-secondary" @click="showTemplateManager">
-          <LucideIcon name="FileStack" size="16" />模板管理
-        </el-button>
-        <el-dropdown @command="handleTaskAction" placement="bottom-end">
-          <el-button type="primary" class="btn-primary">
-            <LucideIcon name="Plus" size="16" />新建任务
-            <LucideIcon name="ChevronDown" size="14" style="margin-left: 4px;" />
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="create">
-                <LucideIcon name="Plus" size="14" style="margin-right: 6px;" />新建任务
-              </el-dropdown-item>
-              <el-dropdown-item command="fromTemplate">
-                <LucideIcon name="FileCode" size="14" style="margin-right: 6px;" />从模板创建
-              </el-dropdown-item>
-              <el-dropdown-item command="import" divided>
-                <LucideIcon name="Upload" size="14" style="margin-right: 6px;" />导入配置
-              </el-dropdown-item>
-            </el-dropdown-menu>
+      <div class="flex flex-wrap items-center gap-3 max-md:gap-2 max-md:[&_button]:px-2">
+        <GButton icon="Activity" @click="openSchedulerStatus">调度状态</GButton>
+        <GButton icon="FileStack" @click="showTemplateManager">模板管理</GButton>
+        <GDropdown
+          placement="bottom-end"
+          :items="[
+            { label: '新建任务', command: 'create' },
+            { label: '从模板创建', command: 'fromTemplate' },
+            { label: '导入配置', command: 'import', divided: true }
+          ]"
+          @command="handleTaskAction"
+        >
+          <template #trigger>
+            <GButton type="primary" icon="Plus">
+              新建任务
+              <LucideIcon name="ChevronDown" :size="14" />
+            </GButton>
           </template>
-        </el-dropdown>
+        </GDropdown>
       </div>
     </div>
 
     <!-- 并发控制栏（弱化显示） -->
-    <div class="concurrency-bar">
-      <div class="concurrency-info" v-if="concurrencyStatus">
-        <span class="concurrency-label">
-          <LucideIcon name="Gauge" size="14" />
+    <div v-if="concurrencyStatus" class="g-card px-4 py-3">
+      <div class="flex items-center gap-3 flex-wrap">
+        <span class="flex items-center gap-1.5 text-sm text-gray-500">
+          <LucideIcon name="Gauge" :size="14" />
           并发控制
         </span>
-        <span class="concurrency-value">{{ concurrencyStatus.currentRunning }}/{{ concurrencyStatus.maxConcurrent }}</span>
-        <el-slider
-          v-model="concurrencyConfig.maxConcurrentTasks"
-          :min="1"
-          :max="10"
-          :step="1"
-          size="small"
-          class="concurrency-slider"
-          @change="updateConcurrency"
-        />
-        <span class="concurrency-waiting" v-if="concurrencyStatus.pendingCount > 0">
+        <span class="text-sm font-medium font-mono text-gray-900">{{ concurrencyStatus.currentRunning }}/{{ concurrencyStatus.maxConcurrent }}</span>
+        <div class="w-40">
+          <GSlider
+            v-model="concurrencyConfig.maxConcurrentTasks"
+            :min="1"
+            :max="10"
+            :step="1"
+            @change="updateConcurrency"
+          />
+        </div>
+        <span v-if="concurrencyStatus.pendingCount > 0" class="text-xs text-gray-400">
           (等待 {{ concurrencyStatus.pendingCount }})
         </span>
       </div>
     </div>
 
     <!-- 任务列表 -->
-    <div class="vercel-card section-card">
+    <div class="g-card p-5 space-y-4">
       <!-- 风控状态提示 -->
-      <div v-if="rateLimitStatus && rateLimitStatus.rateLimited" class="vercel-alert vercel-alert--warning rate-limit-warning">
-        <div class="vercel-alert__icon">
-          <LucideIcon name="AlertTriangle" size="18" />
+      <GAlert
+        v-if="rateLimitStatus && rateLimitStatus.rateLimited"
+        type="warning"
+        :title="`API风控中 - 剩余等待 ${rateLimitStatus.remainingSeconds} 秒`"
+      >
+        <div class="flex items-center gap-3 flex-wrap mt-1">
+          <span>待处理请求: {{ rateLimitStatus.pendingCount }} 个</span>
+          <GButton size="small" type="danger" @click="clearRateLimit">手动清除风控</GButton>
+          <GButton size="small" @click="clearPendingQueue">清除队列</GButton>
         </div>
-        <div class="vercel-alert__content">
-          <div class="vercel-alert__title">API风控中 - 剩余等待 {{ rateLimitStatus.remainingSeconds }} 秒</div>
-          <div class="vercel-alert__description">
-            <div class="rate-limit-actions">
-              <span>待处理请求: {{ rateLimitStatus.pendingCount }} 个</span>
-              <el-button size="small" class="btn-warning" @click="clearRateLimit">手动清除风控</el-button>
-              <el-button size="small" class="btn-secondary" @click="clearPendingQueue">清除队列</el-button>
-            </div>
-          </div>
-        </div>
-      </div>
+      </GAlert>
 
-      <div v-if="cloud115Blocked" class="vercel-alert vercel-alert--error rate-limit-warning">
-        <div class="vercel-alert__icon">
-          <LucideIcon name="AlertCircle" size="18" />
-        </div>
-        <div class="vercel-alert__content">
-          <div class="vercel-alert__title">115账号异常</div>
-          <div class="vercel-alert__description">已暂停/跳过所有需要115接口的操作，请在手机App完成验证后在系统设置页解除</div>
-        </div>
-      </div>
-      
+      <GAlert v-if="cloud115Blocked" type="error" title="115账号异常">
+        已暂停/跳过所有需要115接口的操作，请在手机App完成验证后在系统设置页解除
+      </GAlert>
+
       <!-- 运行中任务进度展示 -->
-      <div v-if="runningProgress" class="running-progress vercel-progress" :class="runningProgress.status.toLowerCase()">
-        <div class="vercel-progress__header">
-          <div class="vercel-progress__title">
-            <LucideIcon v-if="runningProgress.status === 'PAUSED'" name="PauseCircle" size="20" class="status-icon paused" />
-            <LucideIcon v-else-if="runningProgress.status === 'ERROR' || runningProgress.status === 'FAILED'" name="XCircle" size="20" class="status-icon error" />
-            <LucideIcon v-else name="Loader2" size="20" class="status-icon running" />
-            <span>{{ runningProgress.taskName }} - {{ getPhaseLabel(runningProgress.phase) }}</span>
+      <div v-if="runningProgress" class="rounded-md bg-gray-50 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-2 min-w-0 text-sm font-medium text-gray-900">
+            <LucideIcon v-if="runningProgress.status === 'PAUSED'" name="PauseCircle" :size="20" class="text-warning-text shrink-0" />
+            <LucideIcon v-else-if="runningProgress.status === 'ERROR' || runningProgress.status === 'FAILED'" name="XCircle" :size="20" class="text-danger-text shrink-0" />
+            <LucideIcon v-else name="Loader2" :size="20" class="text-link shrink-0 animate-spin" />
+            <span class="truncate">{{ runningProgress.taskName }} - {{ getPhaseLabel(runningProgress.phase) }}</span>
           </div>
-          <span class="vercel-progress__value">
+          <span class="text-xs text-gray-500 font-mono shrink-0">
             <template v-if="runningProgress.phase === 'DOWNLOADING' || runningProgress.phase === 'UPLOADING'">
               <template v-if="runningProgress.totalBytes > 0">{{ formatFileSize(runningProgress.transferredBytes) }} / {{ formatFileSize(runningProgress.totalBytes) }}</template>
               <template v-else>{{ runningProgress.processedFiles }}/{{ runningProgress.totalFiles }}</template>
@@ -104,940 +87,1155 @@
             <template v-else>{{ runningProgress.processedFiles }}/{{ runningProgress.totalFiles }}</template>
           </span>
         </div>
-        <div class="vercel-progress__bar">
-          <el-progress 
-            :percentage="runningProgress.progressPercent || 0" 
-            :status="getProgressStatus(runningProgress.status)" 
-            :stroke-width="10"
-            :show-text="false"
-            class="vercel-progress__inner"
-          />
-          <span class="vercel-progress__percent">{{ Number(runningProgress.progressPercent || 0).toFixed(1) }}%</span>
+        <div class="flex items-center gap-3">
+          <div class="flex-1">
+            <GProgress
+              :percentage="runningProgress.progressPercent || 0"
+              :status="getProgressStatus(runningProgress.status)"
+              :show-text="false"
+            />
+          </div>
+          <span class="text-xs text-gray-500 font-mono shrink-0 w-12 text-right">{{ Number(runningProgress.progressPercent || 0).toFixed(1) }}%</span>
         </div>
-        <div class="vercel-progress__detail">
-          <span v-if="runningProgress.currentFile" class="vercel-tag">当前: {{ runningProgress.currentFile }}</span>
-          <span v-if="runningProgress.phase === 'FETCHING_DETAILS'" class="vercel-tag">获取文件信息: {{ runningProgress.fetchedDetails }}/{{ runningProgress.totalToFetch }}</span>
-          <span v-if="runningProgress.fetchPhase" class="vercel-tag">{{ runningProgress.fetchPhase }}</span>
-          <span v-if="runningProgress.phase === 'DOWNLOADING' && runningProgress.activeDownloads > 0" class="vercel-tag">并行下载: {{ runningProgress.activeDownloads }}/{{ runningProgress.downloadThreads }}</span>
-          <span v-if="runningProgress.totalFiles > 0" class="vercel-tag">文件进度: {{ runningProgress.processedFiles }}/{{ runningProgress.totalFiles }}</span>
-          <span v-if="runningProgress.totalBytes > 0" class="vercel-tag">总大小: {{ formatFileSize(runningProgress.totalBytes) }}</span>
-          <span v-if="runningProgress.transferredBytes > 0" class="vercel-tag">已传输: {{ formatFileSize(runningProgress.transferredBytes) }}</span>
-          <span v-if="runningProgress.transferSpeed > 0" class="vercel-tag">速度: {{ formatSpeed(runningProgress.transferSpeed) }}</span>
-          <span v-if="runningProgress.estimatedTime && runningProgress.estimatedTime !== '--'" class="vercel-tag">剩余: {{ runningProgress.estimatedTime }}</span>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <GTag v-if="runningProgress.currentFile" type="info">当前: {{ runningProgress.currentFile }}</GTag>
+          <GTag v-if="runningProgress.phase === 'FETCHING_DETAILS'" type="info">获取文件信息: {{ runningProgress.fetchedDetails }}/{{ runningProgress.totalToFetch }}</GTag>
+          <GTag v-if="runningProgress.fetchPhase" type="info">{{ runningProgress.fetchPhase }}</GTag>
+          <GTag v-if="runningProgress.phase === 'DOWNLOADING' && runningProgress.activeDownloads > 0" type="info">并行下载: {{ runningProgress.activeDownloads }}/{{ runningProgress.downloadThreads }}</GTag>
+          <GTag v-if="runningProgress.totalFiles > 0" type="info">文件进度: {{ runningProgress.processedFiles }}/{{ runningProgress.totalFiles }}</GTag>
+          <GTag v-if="runningProgress.totalBytes > 0" type="info">总大小: {{ formatFileSize(runningProgress.totalBytes) }}</GTag>
+          <GTag v-if="runningProgress.transferredBytes > 0" type="info">已传输: {{ formatFileSize(runningProgress.transferredBytes) }}</GTag>
+          <GTag v-if="runningProgress.transferSpeed > 0" type="info">速度: {{ formatSpeed(runningProgress.transferSpeed) }}</GTag>
+          <GTag v-if="runningProgress.estimatedTime && runningProgress.estimatedTime !== '--'" type="info">剩余: {{ runningProgress.estimatedTime }}</GTag>
         </div>
         <!-- 下载文件概览 -->
-        <div v-if="runningProgress.fileProgresses?.length || runningProgress.totalFiles > runningProgress.processedFiles" class="file-progress-overview">
-          <div class="overview-header" @click="toggleFileOverview">
-            <span class="overview-title">下载文件概览</span>
-            <span class="overview-count">共 {{ runningProgress.totalFiles }} 个文件，已完成 {{ runningProgress.processedFiles }} 个</span>
-            <LucideIcon :name="showFileOverview ? 'ChevronUp' : 'ChevronDown'" size="16" />
-          </div>
-          <div v-show="showFileOverview" class="file-progress-list">
-            <div v-for="file in runningProgress.fileProgresses" :key="file.fileName" class="file-progress-item">
-              <div class="file-progress-meta">
-                <span class="file-name" :title="file.fileName">{{ truncate(file.fileName, 40) }}</span>
-                <span class="file-size">{{ formatFileSize(file.transferredBytes) }} / {{ formatFileSize(file.fileSize) }}</span>
+        <div v-if="runningProgress.fileProgresses?.length || runningProgress.totalFiles > runningProgress.processedFiles" class="rounded-md bg-white shadow-border-light">
+          <button type="button" class="w-full flex items-center gap-2 px-3 py-2 text-sm cursor-pointer" @click="toggleFileOverview">
+            <span class="font-medium text-gray-900">下载文件概览</span>
+            <span class="flex-1 text-xs text-gray-500 text-left">共 {{ runningProgress.totalFiles }} 个文件，已完成 {{ runningProgress.processedFiles }} 个</span>
+            <LucideIcon :name="showFileOverview ? 'ChevronUp' : 'ChevronDown'" :size="16" class="text-gray-400" />
+          </button>
+          <div v-show="showFileOverview" class="max-h-60 overflow-y-auto px-3 pb-3 space-y-2">
+            <div v-for="file in runningProgress.fileProgresses" :key="file.fileName">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="truncate text-gray-900" :title="file.fileName">{{ truncate(file.fileName, 40) }}</span>
+                <span class="shrink-0 text-gray-500 font-mono">{{ formatFileSize(file.transferredBytes) }} / {{ formatFileSize(file.fileSize) }}</span>
               </div>
-              <div class="file-progress-bar">
-                <el-progress :percentage="Math.min(100, Math.round(file.percent || 0))" :stroke-width="4" :show-text="false" />
-                <span class="file-percent">{{ Math.min(100, Math.round(file.percent || 0)) }}%</span>
+              <div class="flex items-center gap-2 mt-1">
+                <div class="flex-1">
+                  <GProgress :percentage="Math.min(100, Math.round(file.percent || 0))" :show-text="false" />
+                </div>
+                <span class="text-xs text-gray-500 font-mono w-10 text-right shrink-0">{{ Math.min(100, Math.round(file.percent || 0)) }}%</span>
               </div>
             </div>
           </div>
         </div>
       </div>
-      
-      <el-table :data="tasks" style="width: 100%" class="vercel-table task-table hidden-xs-only">
-        <el-table-column prop="taskName" label="任务名称" min-width="150" />
-        <el-table-column prop="localPath" label="本地路径" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="cloudPath" label="云端路径" min-width="180" show-overflow-tooltip />
-        <el-table-column label="账号" width="180" show-overflow-tooltip>
-          <template #default="{ row }">{{ getTaskAccountText(row) }}</template>
-        </el-table-column>
-        <el-table-column prop="syncDirection" label="同步方向" width="120">
-          <template #default="{ row }">
-            <el-tag>{{ getSyncDirectionLabel(row.syncDirection) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="冲突策略" width="160">
-          <template #default="{ row }">
-            <el-select v-model="row.conflictStrategy" size="small" style="width: 130px;" @change="updateConflictStrategy(row)">
-              <el-option v-for="opt in conflictStrategyOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
-            </el-select>
-          </template>
-        </el-table-column>
-        <el-table-column prop="syncFrequency" label="频率" width="100">
-          <template #default="{ row }">{{ getSyncFrequencyLabel(row.syncFrequency) }}</template>
-        </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getStatusType(getEffectiveStatus(row))">{{ getStatusLabel(getEffectiveStatus(row)) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="enabled" label="启用" width="80">
-          <template #default="{ row }">
-            <el-switch v-model="row.enabled" @change="toggleTask(row)" />
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" @click="editTask(row)" :disabled="getEffectiveStatus(row) === 'RUNNING' || getEffectiveStatus(row) === 'PAUSED'">编辑</el-button>
 
-            <!-- 运行中：暂停 + 停止 -->
-            <el-button
-              v-if="getEffectiveStatus(row) === 'RUNNING'"
-              size="small"
-              class="btn-warning-light"
-              @click="pauseTask(row)"
-            >暂停</el-button>
+      <!-- 桌面端任务表格 -->
+      <div class="max-md:hidden overflow-x-auto rounded-md shadow-border-light bg-white">
+        <table class="w-full border-collapse min-w-[1080px]">
+          <thead>
+            <tr class="bg-gray-50 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">任务名称</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">本地路径</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">云端路径</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">账号</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">同步方向</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">冲突策略</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">频率</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">状态</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">启用</th>
+              <th class="px-3 py-2.5 text-left text-[11px] uppercase tracking-wider font-semibold text-gray-500 whitespace-nowrap">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100">
+            <tr v-for="row in tasks" :key="row.id" class="hover:bg-gray-50 transition-colors">
+              <td class="px-3 py-2.5 text-sm text-gray-900 font-medium max-w-[180px]">
+                <span class="block truncate" :title="row.taskName">{{ row.taskName }}</span>
+              </td>
+              <td class="px-3 py-2.5 text-sm text-gray-600 max-w-[200px]">
+                <span class="block truncate" :title="row.localPath">{{ row.localPath }}</span>
+              </td>
+              <td class="px-3 py-2.5 text-sm text-gray-600 max-w-[200px]">
+                <span class="block truncate" :title="row.cloudPath">{{ row.cloudPath }}</span>
+              </td>
+              <td class="px-3 py-2.5 text-sm text-gray-600 max-w-[160px]">
+                <span class="block truncate" :title="getTaskAccountText(row)">{{ getTaskAccountText(row) }}</span>
+              </td>
+              <td class="px-3 py-2.5 text-sm">
+                <GTag type="info">{{ getSyncDirectionLabel(row.syncDirection) }}</GTag>
+              </td>
+              <td class="px-3 py-2.5">
+                <GSelect
+                  v-model="row.conflictStrategy"
+                  :options="conflictStrategyOptions"
+                  size="small"
+                  class="w-[150px]"
+                  @change="updateConflictStrategy(row)"
+                />
+              </td>
+              <td class="px-3 py-2.5 text-sm text-gray-600 whitespace-nowrap">{{ getSyncFrequencyLabel(row.syncFrequency) }}</td>
+              <td class="px-3 py-2.5 text-sm">
+                <GTag :type="getStatusType(getEffectiveStatus(row)) === 'primary' ? 'blue' : getStatusType(getEffectiveStatus(row))">{{ getStatusLabel(getEffectiveStatus(row)) }}</GTag>
+              </td>
+              <td class="px-3 py-2.5">
+                <GSwitch v-model="row.enabled" @change="toggleTask(row)" />
+              </td>
+              <td class="px-3 py-2.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    class="inline-flex items-center h-7 px-2.5 rounded text-xs font-medium bg-white text-gray-900 shadow-border-light hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    :disabled="getEffectiveStatus(row) === 'RUNNING' || getEffectiveStatus(row) === 'PAUSED'"
+                    @click="editTask(row)"
+                  >编辑</button>
 
-            <!-- 暂停中：继续 + 停止 -->
-            <el-button
-              v-if="getEffectiveStatus(row) === 'PAUSED'"
-              size="small"
-              type="success"
-              @click="startTask(row)"
-              :disabled="cloud115Blocked"
-            >继续</el-button>
+                  <!-- 运行中：暂停 + 停止 -->
+                  <button
+                    v-if="getEffectiveStatus(row) === 'RUNNING'"
+                    type="button"
+                    class="inline-flex items-center h-7 px-2.5 rounded text-xs font-medium bg-warning-light text-warning-text hover:opacity-80 transition-opacity cursor-pointer"
+                    @click="pauseTask(row)"
+                  >暂停</button>
 
-            <!-- 停止按钮（运行或暂停时显示） -->
-            <el-button
-              v-if="getEffectiveStatus(row) === 'RUNNING' || getEffectiveStatus(row) === 'PAUSED'"
-              size="small"
-              class="btn-danger-light"
-              @click="stopTask(row)"
-            >停止</el-button>
+                  <!-- 暂停中：继续 + 停止 -->
+                  <button
+                    v-if="getEffectiveStatus(row) === 'PAUSED'"
+                    type="button"
+                    class="inline-flex items-center h-7 px-2.5 rounded text-xs font-medium bg-success-light text-success-text hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    :disabled="cloud115Blocked"
+                    @click="startTask(row)"
+                  >继续</button>
 
-            <!-- 空闲时：运行按钮 -->
-            <el-button
-              v-if="getEffectiveStatus(row) !== 'RUNNING' && getEffectiveStatus(row) !== 'PAUSED'"
-              size="small"
-              type="success"
-              @click="startTask(row)"
-              :disabled="cloud115Blocked"
-            >运行</el-button>
+                  <!-- 停止按钮（运行或暂停时显示） -->
+                  <button
+                    v-if="getEffectiveStatus(row) === 'RUNNING' || getEffectiveStatus(row) === 'PAUSED'"
+                    type="button"
+                    class="inline-flex items-center h-7 px-2.5 rounded text-xs font-medium bg-danger-light text-danger-text hover:opacity-80 transition-opacity cursor-pointer"
+                    @click="stopTask(row)"
+                  >停止</button>
 
-            <el-dropdown style="margin-left: 8px" @command="(cmd) => handleDropdownCommand(cmd, row)">
-              <el-button size="small" link style="font-size: 16px; color: var(--el-text-color-regular);">
-                <LucideIcon name="MoreVertical" size="18" />
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="preview">
-                    <LucideIcon name="Eye" size="14" style="margin-right: 6px;" />同步预览
-                  </el-dropdown-item>
-                  <el-dropdown-item command="createTemplate">
-                    <LucideIcon name="FilePlus" size="14" style="margin-right: 6px;" />生成模板
-                  </el-dropdown-item>
-                  <el-dropdown-item command="export">
-                    <LucideIcon name="Download" size="14" style="margin-right: 6px;" />导出配置
-                  </el-dropdown-item>
-                  <el-dropdown-item command="taskBlacklist">
-                    <LucideIcon name="Ban" size="14" style="margin-right: 6px;" />任务黑名单
-                  </el-dropdown-item>
-                  <el-dropdown-item command="delete" style="color: var(--el-color-danger)">
-                    <LucideIcon name="Trash2" size="14" style="margin-right: 6px;" />删除任务
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </template>
-        </el-table-column>
-      </el-table>
+                  <!-- 空闲时：运行按钮 -->
+                  <button
+                    v-if="getEffectiveStatus(row) !== 'RUNNING' && getEffectiveStatus(row) !== 'PAUSED'"
+                    type="button"
+                    class="inline-flex items-center h-7 px-2.5 rounded text-xs font-medium bg-success-light text-success-text hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    :disabled="cloud115Blocked"
+                    @click="startTask(row)"
+                  >运行</button>
+
+                  <GDropdown
+                    placement="bottom-end"
+                    :items="[
+                      { label: '同步预览', command: 'preview' },
+                      { label: '生成模板', command: 'createTemplate' },
+                      { label: '导出配置', command: 'export' },
+                      { label: '任务黑名单', command: 'taskBlacklist' },
+                      { label: '删除任务', command: 'delete', divided: true }
+                    ]"
+                    @command="(cmd) => handleDropdownCommand(cmd, row)"
+                  >
+                    <template #trigger>
+                      <GButton type="text" size="small" icon="MoreVertical" />
+                    </template>
+                  </GDropdown>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!tasks.length">
+              <td colspan="10">
+                <GEmpty description="暂无数据" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
       <!-- Mobile Card List -->
-      <div class="mobile-task-list hidden-sm-and-up">
-          <div v-for="task in tasks" :key="task.id" class="mobile-task-card vercel-card vercel-card--flat">
-              <div class="card-header-mobile">
-                  <div class="task-title">{{ task.taskName }}</div>
-                  <el-switch v-model="task.enabled" @change="toggleTask(task)" size="small" />
-              </div>
-              <div class="card-content-mobile">
-                  <div class="info-row">
-                      <span class="label">状态:</span>
-                      <el-tag :type="getStatusType(getEffectiveStatus(task))" size="small">{{ getStatusLabel(getEffectiveStatus(task)) }}</el-tag>
-                  </div>
-                  <div class="info-row">
-                      <span class="label">方向:</span>
-                      <el-tag size="small">{{ getSyncDirectionLabel(task.syncDirection) }}</el-tag>
-                  </div>
-                  <div class="info-row">
-                      <span class="label">冲突:</span>
-                      <el-select v-model="task.conflictStrategy" size="small" style="width: 130px;" @change="updateConflictStrategy(task)">
-                        <el-option v-for="opt in conflictStrategyOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
-                      </el-select>
-                  </div>
-                   <div class="info-row">
-                      <span class="label">本地:</span>
-                      <span class="value">{{ task.localPath }}</span>
-                  </div>
-                  <div class="info-row">
-                      <span class="label">云端:</span>
-                      <span class="value">{{ task.cloudPath }}</span>
-                  </div>
-                  <div class="info-row">
-                      <span class="label">账号:</span>
-                      <span class="value">{{ getTaskAccountText(task) }}</span>
-                  </div>
-              </div>
-              <div class="card-actions-mobile">
-              <el-button 
-                v-if="getEffectiveStatus(task) !== 'RUNNING' && getEffectiveStatus(task) !== 'PAUSED'"
-                size="small" 
-                type="primary" 
-                @click="startTask(task)"
-              >
-                <LucideIcon name="Play" size="14" /> 启动
-              </el-button>
-              <el-button 
-                v-if="getEffectiveStatus(task) === 'PAUSED'"
-                size="small" 
-                type="success" 
-                @click="startTask(task)"
-              >
-                <LucideIcon name="Play" size="14" /> 恢复
-              </el-button>
-              <el-button 
-                v-if="getEffectiveStatus(task) === 'RUNNING'"
-                size="small" 
-                class="btn-warning-light" 
-                @click="pauseTask(task)"
-              >
-                <LucideIcon name="Pause" size="14" /> 暂停
-              </el-button>
-              <el-button 
-                v-if="getEffectiveStatus(task) === 'RUNNING' || getEffectiveStatus(task) === 'PAUSED'"
-                size="small" 
-                class="btn-danger-light" 
-                @click="stopTask(task)"
-              >
-                <LucideIcon name="Square" size="14" /> 停止
-              </el-button>
-              <el-button size="small" @click="editTask(task)" :disabled="getEffectiveStatus(task) === 'RUNNING' || getEffectiveStatus(task) === 'PAUSED'">
-                <LucideIcon name="Pencil" size="14" /> 编辑
-              </el-button>
-              <el-button size="small" class="btn-danger-light" @click="deleteTask(task)" :disabled="getEffectiveStatus(task) === 'RUNNING' || getEffectiveStatus(task) === 'PAUSED'">
-                <LucideIcon name="Trash2" size="14" /> 删除
-              </el-button>
-              </div>
+      <div class="md:hidden space-y-3">
+        <div v-for="task in tasks" :key="task.id" class="rounded-md shadow-border-light bg-white p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-sm font-semibold text-gray-900 truncate">{{ task.taskName }}</div>
+            <GSwitch v-model="task.enabled" @change="toggleTask(task)" />
           </div>
+          <div class="space-y-1.5 text-sm">
+            <div class="flex items-center gap-2">
+              <span class="text-gray-400 w-10 shrink-0">状态:</span>
+              <GTag :type="getStatusType(getEffectiveStatus(task)) === 'primary' ? 'blue' : getStatusType(getEffectiveStatus(task))">{{ getStatusLabel(getEffectiveStatus(task)) }}</GTag>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-gray-400 w-10 shrink-0">方向:</span>
+              <GTag type="info">{{ getSyncDirectionLabel(task.syncDirection) }}</GTag>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-gray-400 w-10 shrink-0">冲突:</span>
+              <GSelect
+                v-model="task.conflictStrategy"
+                :options="conflictStrategyOptions"
+                size="small"
+                class="w-[150px]"
+                @change="updateConflictStrategy(task)"
+              />
+            </div>
+            <div class="flex gap-2">
+              <span class="text-gray-400 w-10 shrink-0">本地:</span>
+              <span class="text-gray-600 break-all">{{ task.localPath }}</span>
+            </div>
+            <div class="flex gap-2">
+              <span class="text-gray-400 w-10 shrink-0">云端:</span>
+              <span class="text-gray-600 break-all">{{ task.cloudPath }}</span>
+            </div>
+            <div class="flex gap-2">
+              <span class="text-gray-400 w-10 shrink-0">账号:</span>
+              <span class="text-gray-600">{{ getTaskAccountText(task) }}</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap pt-1">
+            <button
+              v-if="getEffectiveStatus(task) !== 'RUNNING' && getEffectiveStatus(task) !== 'PAUSED'"
+              type="button"
+              class="inline-flex items-center gap-1 h-7 px-2.5 rounded text-xs font-medium bg-success-light text-success-text hover:opacity-80 transition-opacity cursor-pointer"
+              @click="startTask(task)"
+            >
+              <LucideIcon name="Play" :size="14" /> 启动
+            </button>
+            <button
+              v-if="getEffectiveStatus(task) === 'PAUSED'"
+              type="button"
+              class="inline-flex items-center gap-1 h-7 px-2.5 rounded text-xs font-medium bg-success-light text-success-text hover:opacity-80 transition-opacity cursor-pointer"
+              @click="startTask(task)"
+            >
+              <LucideIcon name="Play" :size="14" /> 恢复
+            </button>
+            <button
+              v-if="getEffectiveStatus(task) === 'RUNNING'"
+              type="button"
+              class="inline-flex items-center gap-1 h-7 px-2.5 rounded text-xs font-medium bg-warning-light text-warning-text hover:opacity-80 transition-opacity cursor-pointer"
+              @click="pauseTask(task)"
+            >
+              <LucideIcon name="Pause" :size="14" /> 暂停
+            </button>
+            <button
+              v-if="getEffectiveStatus(task) === 'RUNNING' || getEffectiveStatus(task) === 'PAUSED'"
+              type="button"
+              class="inline-flex items-center gap-1 h-7 px-2.5 rounded text-xs font-medium bg-danger-light text-danger-text hover:opacity-80 transition-opacity cursor-pointer"
+              @click="stopTask(task)"
+            >
+              <LucideIcon name="Square" :size="14" /> 停止
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 h-7 px-2.5 rounded text-xs font-medium bg-white text-gray-900 shadow-border-light hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              :disabled="getEffectiveStatus(task) === 'RUNNING' || getEffectiveStatus(task) === 'PAUSED'"
+              @click="editTask(task)"
+            >
+              <LucideIcon name="Pencil" :size="14" /> 编辑
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 h-7 px-2.5 rounded text-xs font-medium bg-danger-light text-danger-text hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              :disabled="getEffectiveStatus(task) === 'RUNNING' || getEffectiveStatus(task) === 'PAUSED'"
+              @click="deleteTask(task)"
+            >
+              <LucideIcon name="Trash2" :size="14" /> 删除
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- 创建/编辑对话框 - Vercel Design -->
-    <el-dialog 
-      v-model="dialogVisible" 
-      :title="isEdit ? '编辑任务' : '新建任务'" 
-      width="760px" 
-      :close-on-click-modal="false"
-      class="vercel-dialog"
-      destroy-on-close
+    <!-- 创建/编辑对话框 -->
+    <TaskEditorDialog
+      v-model="dialogVisible"
+      kind="Sync"
+      :title="isEdit ? '编辑任务' : '新建任务'"
+      :editing="isEdit"
+      :form="taskForm"
+      :submit="submitForm"
+      @schedule="Object.assign(taskForm, $event)"
     >
-      <el-form :model="taskForm" :rules="formRules" ref="formRef" label-position="top" class="vercel-form">
-        <el-tabs v-model="activeTab" class="vercel-tabs">
-          <!-- 1. 基础设置 -->
-          <el-tab-pane label="基础设置" name="basic">
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">基本信息</div>
-              <div class="form-grid">
-                <el-form-item label="任务名称" prop="taskName">
-                  <el-input v-model="taskForm.taskName" placeholder="请输入任务名称" />
-                </el-form-item>
-                <el-form-item label="启用任务">
-                  <el-switch v-model="taskForm.enabled" active-text="启用" inactive-text="禁用" />
-                </el-form-item>
+      <GTabs
+        v-model="activeTab"
+        :tabs="[
+          { label: '基础设置', name: 'basic' },
+          { label: '过滤规则', name: 'filters' },
+          ...(taskForm.cloudAccountType === 'CLOUD115' && taskForm.syncDirection !== 'UPLOAD_ONLY' ? [{ label: '115 同步', name: 'cloud115' }] : []),
+          { label: '高级设置', name: 'advanced' }
+        ]"
+      >
+        <!-- 1. 基础设置 -->
+        <div v-show="activeTab === 'basic'" class="space-y-4">
+          <div class="rounded-md bg-gray-50 p-4">
+            <div class="g-form-section-title">基本信息</div>
+            <div class="g-form-grid">
+              <div>
+                <label class="g-label">任务名称 <span class="text-danger-text">*</span></label>
+                <GInput v-model="taskForm.taskName" placeholder="请输入任务名称" />
+                <p v-if="formErrors.taskName" class="mt-1 text-xs text-danger-text">{{ formErrors.taskName }}</p>
+              </div>
+              <div>
+                <label class="g-label">启用任务</label>
+                <div class="flex items-center gap-2 h-9">
+                  <GSwitch v-model="taskForm.enabled" />
+                  <span class="text-sm text-gray-600">{{ taskForm.enabled ? '启用' : '禁用' }}</span>
+                </div>
               </div>
             </div>
-            
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">路径配置</div>
-              <el-form-item label="本地路径" prop="localPath">
-                <LocalPathSelector
-                  v-model="taskForm.localPath"
-                  placeholder="如: C:/sync-files/videos"
-                  dialog-title="选择本地目录"
+          </div>
+
+          <div class="rounded-md bg-gray-50 p-4 space-y-4">
+            <div class="g-form-section-title">路径配置</div>
+            <div>
+              <label class="g-label">本地路径 <span class="text-danger-text">*</span></label>
+              <LocalPathSelector
+                v-model="taskForm.localPath"
+                placeholder="如: C:/sync-files/videos"
+                dialog-title="选择本地目录"
+              />
+              <p v-if="formErrors.localPath" class="mt-1 text-xs text-danger-text">{{ formErrors.localPath }}</p>
+            </div>
+
+            <div class="flex gap-4">
+              <div class="w-[140px] shrink-0">
+                <label class="g-label">账号类型</label>
+                <GSelect
+                  v-model="taskForm.cloudAccountType"
+                  :options="[
+                    { label: '115网盘', value: 'CLOUD115' },
+                    { label: '百度网盘', value: 'BAIDU_PAN' },
+                    { label: '对象存储', value: 'OBJECT_STORAGE' }
+                  ]"
                 />
-              </el-form-item>
-              
-              <div class="form-row">
-                <el-form-item label="账号类型" style="flex: 0 0 140px;">
-                  <el-select v-model="taskForm.cloudAccountType" style="width: 100%">
-                    <el-option label="115网盘" value="CLOUD115" />
-                    <el-option label="百度网盘" value="BAIDU_PAN" />
-                    <el-option label="对象存储" value="OBJECT_STORAGE" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="选择账号" style="flex: 1;">
-                  <CloudAccountSelect
-                    v-model="taskForm.cloudAccountId"
-                    :account-type="taskForm.cloudAccountType"
-                    :placeholder="taskForm.cloudAccountType === 'OBJECT_STORAGE' ? '请选择对象存储账号' : '默认账号（可选）'"
-                    clearable
-                  />
-                </el-form-item>
               </div>
-              
-              <el-form-item label="云端路径" prop="cloudPath">
-                <CloudPathSelector
-                  v-model="taskForm.cloudDirectories"
+              <div class="flex-1 min-w-0">
+                <label class="g-label">选择账号</label>
+                <CloudAccountSelect
+                  v-model="taskForm.cloudAccountId"
                   :account-type="taskForm.cloudAccountType"
-                  :account-id="selectedCloudAccountIdParam"
-                  :multiple="true"
-                  :placeholder="isObjectStorageSelected ? '对象存储 Key 前缀，如：projectA/folder' : '如：/apps/appName/folder 或点击浏览选择'"
-                  dialog-title="选择云端目录（支持多选）"
-                  selected-label="已选择目录"
+                  :placeholder="taskForm.cloudAccountType === 'OBJECT_STORAGE' ? '请选择对象存储账号' : '默认账号（可选）'"
+                  clearable
                 />
-              </el-form-item>
-            </div>
-            
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">同步设置</div>
-              <el-form-item label="同步方向" prop="syncDirection">
-                <div class="custom-selector-group">
-                  <div class="selector-item" :class="{ active: taskForm.syncDirection === 'UPLOAD_ONLY' }" @click="taskForm.syncDirection = 'UPLOAD_ONLY'">仅上传</div>
-                  <div class="selector-item" :class="{ active: taskForm.syncDirection === 'DOWNLOAD_ONLY' }" @click="taskForm.syncDirection = 'DOWNLOAD_ONLY'">仅下载</div>
-                  <div class="selector-item" :class="{ active: taskForm.syncDirection === 'BIDIRECTIONAL' }" @click="taskForm.syncDirection = 'BIDIRECTIONAL'">双向同步</div>
-                </div>
-              </el-form-item>
-            </div>
-          </el-tab-pane>
-
-          <!-- 2. 过滤规则 -->
-          <el-tab-pane label="过滤规则" name="filters">
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">文件过滤</div>
-              
-              <div class="form-grid" v-if="taskForm.syncDirection !== 'DOWNLOAD_ONLY'">
-                <el-form-item label="最大文件大小">
-                  <el-input-number v-model="taskForm.maxFileSize" :min="0" :max="102400" placeholder="不限制" style="width: 100%;" controls-position="right" />
-                  <div class="form-tip">MB，不同步超过此大小的文件</div>
-                </el-form-item>
-                <el-form-item label="最小文件大小">
-                  <el-input-number v-model="taskForm.minFileSize" :min="0" :max="10240" placeholder="不限制" style="width: 100%;" controls-position="right" />
-                  <div class="form-tip">KB，小于此大小的文件将被忽略</div>
-                </el-form-item>
-              </div>
-
-              <el-form-item label="过滤方式" style="margin-top: 16px;">
-                <div class="custom-selector-group">
-                  <div class="selector-item" :class="{ active: taskForm.filterMode === 'exclude' }" @click="() => { taskForm.filterMode = 'exclude'; initTreeSelection(); }">排除模式</div>
-                  <div class="selector-item" :class="{ active: taskForm.filterMode === 'include' }" @click="() => { taskForm.filterMode = 'include'; initTreeSelection(); }">包含模式</div>
-                </div>
-                <div class="form-tip inline-tip">{{ taskForm.filterMode === 'exclude' ? '勾选后将不同步这些文件类型' : '勾选后仅同步这些文件类型（不勾选=不过滤）' }}</div>
-              </el-form-item>
-
-              <div class="file-type-tree-section">
-                <el-tree
-                  ref="fileTypeTreeRef"
-                  :data="fileTypeTreeData"
-                  show-checkbox
-                  node-key="id"
-                  :default-expand-all="false"
-                  @check="handleTreeCheck"
-                  class="compact-tree"
-                >
-                  <template #default="{ node, data }">
-                    <span class="tree-node-label">
-                      <span>{{ node.label }}</span>
-                      <el-tag v-if="data.isCategory" size="small" type="info" effect="plain" style="margin-left: 8px;">{{ data.children.length }}</el-tag>
-                    </span>
-                  </template>
-                </el-tree>
-              </div>
-
-              <el-form-item v-if="taskForm.filterMode === 'exclude'" label="排除扩展名" style="margin-top: 16px;">
-                <el-input v-model="excludeCustomExtensionsStr" placeholder="用逗号分隔，如: tmp, ds_store" />
-                <div class="form-tip">添加上述列表中未包含的扩展名（将不同步）</div>
-              </el-form-item>
-              <el-form-item v-else label="自定义扩展名" style="margin-top: 16px;">
-                <el-input v-model="customExtensionsStr" placeholder="用逗号分隔，如: rmvb, flv, wmv" />
-                <div class="form-tip">添加上述列表中未包含的文件类型</div>
-              </el-form-item>
-            </div>
-            
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">特定文件选择</div>
-              <div class="file-selector-modern">
-                <div v-if="taskForm.specificFiles && taskForm.specificFiles.length > 0" class="selected-files-info">
-                  <div class="info-main">
-                    <LucideIcon name="File" size="20" style="color: var(--color-primary);" />
-                    <span class="count">已选择 <strong>{{ taskForm.specificFiles.length }}</strong> 个项目</span>
-                  </div>
-                  <div class="info-actions">
-                    <el-link type="primary" :underline="false" @click="showSelectedFiles = !showSelectedFiles">
-                      {{ showSelectedFiles ? '隐藏列表' : '查看列表' }}
-                    </el-link>
-                    <el-divider direction="vertical" />
-                    <el-link type="danger" :underline="false" @click="taskForm.specificFiles = []">清空选择</el-link>
-                  </div>
-                </div>
-                <div v-else class="no-selection-modern">
-                  <LucideIcon name="Info" size="24" style="color: var(--color-text-muted);" />
-                  <span>未指定文件，将同步整个目录</span>
-                </div>
-                
-                <el-button type="primary" plain @click="openResourceSelector" :disabled="!canOpenResourceSelector" style="margin-top: 12px;">
-                  <LucideIcon name="FolderOpen" size="16" style="margin-right: 6px;" />
-                  {{ getResourceSelectorBtnText() }}
-                </el-button>
-                
-                <el-collapse-transition>
-                  <div v-show="showSelectedFiles && taskForm.specificFiles && taskForm.specificFiles.length > 0" class="selected-files-tags">
-                    <el-scrollbar max-height="120px">
-                      <div class="tags-container">
-                        <el-tag v-for="(file, idx) in taskForm.specificFiles" :key="idx" closable @close="removeFile(idx)" type="info" effect="plain">
-                          {{ file }}
-                        </el-tag>
-                      </div>
-                    </el-scrollbar>
-                  </div>
-                </el-collapse-transition>
-              </div>
-            </div>
-          </el-tab-pane>
-
-          <!-- 3. 115 同步 -->
-          <el-tab-pane v-if="taskForm.cloudAccountType === 'CLOUD115' && taskForm.syncDirection !== 'UPLOAD_ONLY'" label="115 同步" name="cloud115">
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">115 分类轮换同步</div>
-              <div class="form-tip-block" style="margin-bottom: 12px;">启用后，系统会自动同步指定分类的最新文件，并删除本地超出保留范围的旧文件，始终保持总量一致。</div>
-
-              <el-form-item label="启用分类轮换">
-                <div class="switch-with-tip">
-                  <el-switch v-model="taskForm.categoryFilterEnabled" active-text="启用" inactive-text="关闭" />
-                  <div class="form-tip">仅支持递归下载模式，文件夹打包模式会自动降级</div>
-                </div>
-              </el-form-item>
-
-              <template v-if="taskForm.categoryFilterEnabled">
-                <div class="form-grid">
-                  <el-form-item label="文件分类">
-                    <el-select v-model="taskForm.categoryCode" style="width: 100%;">
-                      <el-option label="文档" value="1" />
-                      <el-option label="图片" value="2" />
-                      <el-option label="音乐" value="3" />
-                      <el-option label="视频" value="4" />
-                      <el-option label="压缩包" value="5" />
-                      <el-option label="应用" value="6" />
-                      <el-option label="书籍" value="7" />
-                    </el-select>
-                  </el-form-item>
-
-                  <el-form-item label="限制类型">
-                    <div class="custom-selector-group">
-                      <div class="selector-item" :class="{ active: taskForm.categoryFilterType === 'COUNT' }" @click="taskForm.categoryFilterType = 'COUNT'">按数量</div>
-                      <div class="selector-item" :class="{ active: taskForm.categoryFilterType === 'SIZE' }" @click="taskForm.categoryFilterType = 'SIZE'">按容量</div>
-                    </div>
-                  </el-form-item>
-
-                  <el-form-item :label="taskForm.categoryFilterType === 'COUNT' ? '保留数量' : '保留容量'">
-                    <el-input-number v-model="taskForm.categoryLimitValue" :min="1" style="width: 100%;" controls-position="right" />
-                    <div class="form-tip">{{ taskForm.categoryFilterType === 'COUNT' ? '个' : 'GB' }}</div>
-                  </el-form-item>
-
-                  <el-form-item label="排序字段">
-                    <el-select v-model="taskForm.categorySortField" style="width: 100%;">
-                      <el-option label="更新时间" value="user_utime" />
-                      <el-option label="文件名" value="file_name" />
-                      <el-option label="文件大小" value="file_size" />
-                    </el-select>
-                  </el-form-item>
-
-                  <el-form-item label="排序方向">
-                    <div class="custom-selector-group">
-                      <div class="selector-item" :class="{ active: !taskForm.categorySortAsc }" @click="taskForm.categorySortAsc = false">降序（最新/最大在前）</div>
-                      <div class="selector-item" :class="{ active: taskForm.categorySortAsc }" @click="taskForm.categorySortAsc = true">升序（最旧/最小在前）</div>
-                    </div>
-                  </el-form-item>
-                </div>
-
-                <div class="vercel-alert vercel-alert--warning" style="margin-top: 12px;">
-                  <div class="vercel-alert__icon"><LucideIcon name="AlertTriangle" size="18" /></div>
-                  <div class="vercel-alert__content">
-                    双向同步模式下启用分类轮换时，本地独有的文件将<strong>不会上传</strong>到云端，系统会以云端文件列表为准进行同步。
-                  </div>
-                </div>
-
-                <el-form-item label="SHA1 校验" style="margin-top: 16px;">
-                  <div class="switch-with-tip">
-                    <el-switch v-model="taskForm.hashCompareEnabled" active-text="启用" inactive-text="关闭" />
-                    <div class="form-tip">默认按文件名和大小跳过已存在文件，启用后再比对 SHA1</div>
-                  </div>
-                </el-form-item>
-              </template>
-            </div>
-          </el-tab-pane>
-
-          <!-- 4. 高级设置 -->
-          <el-tab-pane label="高级设置" name="advanced">
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">定时任务</div>
-              <el-form-item label="同步频率" prop="syncFrequency">
-                <CronScheduler
-                  v-model="taskForm.cronExpression"
-                  v-model:frequency="taskForm.syncFrequency"
-                  compact
-                  show-interval
-                  :default-expanded="false"
-                />
-              </el-form-item>
-            </div>
-
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">冲突处理</div>
-              <el-form-item label="冲突策略">
-                <div class="custom-selector-group">
-                  <div class="selector-item" :class="{ active: taskForm.conflictStrategy === 'AUTO_RENAME' }" @click="taskForm.conflictStrategy = 'AUTO_RENAME'">自动重命名</div>
-                  <div class="selector-item" :class="{ active: taskForm.conflictStrategy === 'OVERWRITE_CLOUD' }" @click="taskForm.conflictStrategy = 'OVERWRITE_CLOUD'">覆盖远程</div>
-                  <div class="selector-item" :class="{ active: taskForm.conflictStrategy === 'KEEP_CLOUD' }" @click="taskForm.conflictStrategy = 'KEEP_CLOUD'">保留远程</div>
-                </div>
-              </el-form-item>
-              <div class="form-tip-block" style="margin-top: 8px; margin-bottom: 16px;">{{ getConflictStrategyDesc(taskForm.conflictStrategy) }}</div>
-            </div>
-
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">传输设置</div>
-              
-              <div class="form-grid" v-if="taskForm.syncDirection !== 'DOWNLOAD_ONLY'">
-                <el-form-item label="上传速度限制">
-                  <el-input-number v-model="taskForm.uploadSpeedLimit" :min="0" :max="102400" placeholder="不限制" style="width: 100%;" controls-position="right" />
-                  <div class="form-tip">KB/s，限制单个文件的上传速度</div>
-                </el-form-item>
-                <el-form-item label="实时同步">
-                  <div class="switch-with-tip">
-                    <el-switch v-model="taskForm.realTimeSync" active-text="启用" inactive-text="关闭" />
-                    <div class="form-tip">监控本地文件变化，立即同步到云端</div>
-                  </div>
-                </el-form-item>
-              </div>
-              
-              <div v-if="taskForm.syncDirection !== 'UPLOAD_ONLY'" style="margin-top: 16px;">
-                <div class="form-row">
-                  <el-form-item label="下载方式" style="flex: 1; margin-bottom: 0;">
-                    <div class="custom-selector-group">
-                      <div class="selector-item" :class="{ active: taskForm.downloadMode === 'FOLDER_PACK' }" @click="taskForm.downloadMode = 'FOLDER_PACK'">文件夹打包</div>
-                      <div class="selector-item" :class="{ active: taskForm.downloadMode === 'RECURSIVE_FILES' }" @click="taskForm.downloadMode = 'RECURSIVE_FILES'">递归下载</div>
-                    </div>
-                  </el-form-item>
-                  <el-form-item v-if="taskForm.downloadMode === 'RECURSIVE_FILES'" label="下载线程数" style="flex: 0 0 140px; margin-bottom: 0;">
-                    <el-input-number v-model="taskForm.downloadThreads" :min="1" :max="10" style="width: 100%;" controls-position="right" />
-                    <div class="form-tip">建议 1-5</div>
-                  </el-form-item>
-                </div>
-                <div class="form-tip-block" style="margin-top: 8px;">{{ taskForm.downloadMode === 'FOLDER_PACK' ? '速度快，但不支持增量同步' : '支持跳过本地已存在文件，实现增量同步' }}</div>
               </div>
             </div>
 
-            <div class="form-section vercel-card vercel-card--flat">
-              <div class="form-section__title">删除同步</div>
-              <div class="form-grid">
-                <el-form-item label="删除同步">
-                  <div class="switch-with-tip">
-                    <el-switch v-model="taskForm.deleteSyncEnabled" active-text="启用" inactive-text="关闭" />
-                    <div class="form-tip">本地删除的文件会同步删除云端</div>
-                  </div>
-                </el-form-item>
-                <el-form-item v-if="taskForm.deleteSyncEnabled" label="保留云端版本">
-                  <div class="switch-with-tip">
-                    <el-switch v-model="taskForm.keepCloudOnLocalDelete" active-text="保留" inactive-text="删除" />
-                    <div class="form-tip">本地删除时是否保留云端文件</div>
-                  </div>
-                </el-form-item>
+            <div>
+              <label class="g-label">云端路径</label>
+              <CloudPathSelector
+                v-model="taskForm.cloudDirectories"
+                :account-type="taskForm.cloudAccountType"
+                :account-id="selectedCloudAccountIdParam"
+                :multiple="true"
+                :placeholder="isObjectStorageSelected ? '对象存储 Key 前缀，如：projectA/folder' : '如：/apps/appName/folder 或点击浏览选择'"
+                dialog-title="选择云端目录（支持多选）"
+                selected-label="已选择目录"
+              />
+            </div>
+          </div>
+
+          <div class="rounded-md bg-gray-50 p-4">
+            <div class="g-form-section-title">同步设置</div>
+            <div>
+              <label class="g-label">同步方向 <span class="text-danger-text">*</span></label>
+              <div class="flex rounded-md bg-gray-100 p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.syncDirection === 'UPLOAD_ONLY' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="taskForm.syncDirection = 'UPLOAD_ONLY'"
+                >仅上传</button>
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.syncDirection === 'DOWNLOAD_ONLY' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="taskForm.syncDirection = 'DOWNLOAD_ONLY'"
+                >仅下载</button>
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.syncDirection === 'BIDIRECTIONAL' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="taskForm.syncDirection = 'BIDIRECTIONAL'"
+                >双向同步</button>
               </div>
             </div>
-          </el-tab-pane>
-        </el-tabs>
-      </el-form>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="dialogVisible = false" class="btn-secondary" size="large">取消</el-button>
-          <el-button type="primary" @click="submitForm" :loading="submitting" class="btn-primary" size="large">
-            {{ isEdit ? '保存修改' : '创建任务' }}
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-    
-    <el-dialog v-model="resourceSelectorVisible" :title="resourceSelectorTitle" width="760px" class="vercel-dialog">
-      <div class="resource-tree-dialog">
-        <div class="vercel-alert vercel-alert--info" style="margin-bottom: 16px;">
-          <div class="vercel-alert__icon"><LucideIcon name="Info" size="18" /></div>
-          <div class="vercel-alert__content">根目录：{{ resourceSelectorRoot || '未设置' }}</div>
-        </div>
-
-        <div class="resource-tree-toolbar">
-          <el-switch v-model="includeChildrenByDefault" active-text="勾选文件夹默认包含子项" inactive-text="勾选文件夹不联动" />
-          <div class="toolbar-actions">
-            <el-button size="small" @click="selectAllResources">全选</el-button>
-            <el-button size="small" @click="invertLoadedResources">反选</el-button>
-            <el-button size="small" @click="clearResourceSelection">清除选择</el-button>
           </div>
         </div>
 
-        <div class="resource-tree-body" v-loading="loadingResourceTree">
-          <el-tree
-            ref="resourceTreeRef"
-            :data="resourceTreeData"
-            node-key="key"
-            :props="resourceTreeProps"
-            show-checkbox
-            lazy
-            :load="loadResourceTreeNode"
-            :check-strictly="!includeChildrenByDefault"
-            @check="handleResourceTreeCheck"
-          >
-            <template #default="{ data }">
-              <div class="resource-tree-node">
-                <LucideIcon v-if="data.isDir" name="FolderOpen" size="18" class="node-icon" style="color: #f59e0b;" />
-                <LucideIcon v-else name="File" size="18" class="node-icon" style="color: #6b7280;" />
-                <span class="node-name">{{ data.label }}</span>
-                <span v-if="!data.isDir && data.size != null" class="node-size">{{ formatFileSize(data.size) }}</span>
+        <!-- 2. 过滤规则 -->
+        <div v-show="activeTab === 'filters'" class="space-y-4">
+          <div class="rounded-md bg-gray-50 p-4 space-y-4">
+            <div class="g-form-section-title">文件过滤</div>
+
+            <div v-if="taskForm.syncDirection !== 'DOWNLOAD_ONLY'" class="g-form-grid">
+              <div>
+                <label class="g-label">最大文件大小</label>
+                <GInputNumber v-model="taskForm.maxFileSize" :min="0" :max="102400" />
+                <p class="mt-1 text-xs text-gray-400">MB，不同步超过此大小的文件</p>
               </div>
-            </template>
-          </el-tree>
+              <div>
+                <label class="g-label">最小文件大小</label>
+                <GInputNumber v-model="taskForm.minFileSize" :min="0" :max="10240" />
+                <p class="mt-1 text-xs text-gray-400">KB，小于此大小的文件将被忽略</p>
+              </div>
+            </div>
+
+            <div>
+              <label class="g-label">过滤方式</label>
+              <div class="flex rounded-md bg-gray-100 p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.filterMode === 'exclude' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="() => { taskForm.filterMode = 'exclude'; initTreeSelection(); }"
+                >排除模式</button>
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.filterMode === 'include' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="() => { taskForm.filterMode = 'include'; initTreeSelection(); }"
+                >包含模式</button>
+              </div>
+              <p class="mt-1 text-xs text-gray-400">{{ taskForm.filterMode === 'exclude' ? '勾选后将不同步这些文件类型' : '勾选后仅同步这些文件类型（不勾选=不过滤）' }}</p>
+            </div>
+
+            <div class="rounded-md bg-white shadow-border-light p-2 max-h-[240px] overflow-y-auto">
+              <div v-for="cat in fileTypeTreeView" :key="cat.id">
+                <div class="flex items-center gap-1.5 px-1 py-1 rounded hover:bg-gray-50">
+                  <button
+                    type="button"
+                    class="w-4 h-4 shrink-0 flex items-center justify-center text-gray-400 hover:text-gray-900 cursor-pointer"
+                    @click="toggleFileTypeExpand(cat.id)"
+                  >
+                    <LucideIcon :name="cat.expanded ? 'ChevronDown' : 'ChevronRight'" :size="14" />
+                  </button>
+                  <GCheckbox
+                    :model-value="cat.checked"
+                    :indeterminate="cat.half"
+                    @update:model-value="toggleFileTypeCategory(cat.id)"
+                  />
+                  <span class="text-sm text-gray-900">{{ cat.label }}</span>
+                  <GTag type="info">{{ cat.count }}</GTag>
+                </div>
+                <div v-show="cat.expanded" class="ml-7 grid grid-cols-2 sm:grid-cols-3 gap-x-2">
+                  <div v-for="leaf in cat.children" :key="leaf.id" class="flex items-center gap-1.5 px-1 py-1 rounded hover:bg-gray-50">
+                    <GCheckbox
+                      :model-value="leaf.checked"
+                      @update:model-value="toggleFileTypeLeaf(leaf.id)"
+                    />
+                    <span class="text-[13px] text-gray-600">{{ leaf.label }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="taskForm.filterMode === 'exclude'">
+              <label class="g-label">排除扩展名</label>
+              <GInput v-model="excludeCustomExtensionsStr" placeholder="用逗号分隔，如: tmp, ds_store" />
+              <p class="mt-1 text-xs text-gray-400">添加上述列表中未包含的扩展名（将不同步）</p>
+            </div>
+            <div v-else>
+              <label class="g-label">自定义扩展名</label>
+              <GInput v-model="customExtensionsStr" placeholder="用逗号分隔，如: rmvb, flv, wmv" />
+              <p class="mt-1 text-xs text-gray-400">添加上述列表中未包含的文件类型</p>
+            </div>
+          </div>
+
+          <div class="rounded-md bg-gray-50 p-4">
+            <div class="g-form-section-title">特定文件选择</div>
+            <div>
+              <div v-if="taskForm.specificFiles && taskForm.specificFiles.length > 0" class="flex items-center justify-between gap-3 rounded-md bg-white shadow-border-light px-3 py-2">
+                <div class="flex items-center gap-2 text-sm text-gray-900">
+                  <LucideIcon name="File" :size="20" class="text-link" />
+                  <span>已选择 <strong class="font-semibold">{{ taskForm.specificFiles.length }}</strong> 个项目</span>
+                </div>
+                <div class="flex items-center gap-3">
+                  <button type="button" class="text-sm text-link hover:text-link-hover cursor-pointer" @click="showSelectedFiles = !showSelectedFiles">
+                    {{ showSelectedFiles ? '隐藏列表' : '查看列表' }}
+                  </button>
+                  <span class="w-px h-4 bg-gray-200"></span>
+                  <button type="button" class="text-sm text-danger-text hover:opacity-80 cursor-pointer" @click="taskForm.specificFiles = []">清空选择</button>
+                </div>
+              </div>
+              <div v-else class="flex items-center gap-2 py-2 text-sm text-gray-400">
+                <LucideIcon name="Info" :size="20" />
+                <span>未指定文件，将同步整个目录</span>
+              </div>
+
+              <div class="mt-3">
+                <GButton icon="FolderOpen" @click="openResourceSelector" :disabled="!canOpenResourceSelector">
+                  {{ getResourceSelectorBtnText() }}
+                </GButton>
+              </div>
+
+              <div v-show="showSelectedFiles && taskForm.specificFiles && taskForm.specificFiles.length > 0" class="mt-3 max-h-[120px] overflow-y-auto">
+                <div class="flex flex-wrap gap-1.5">
+                  <span
+                    v-for="(file, idx) in taskForm.specificFiles"
+                    :key="idx"
+                    class="inline-flex items-center gap-1 rounded-pill bg-white shadow-border-light text-gray-600 text-xs pl-2 pr-1 py-0.5"
+                  >
+                    {{ file }}
+                    <button type="button" class="flex items-center justify-center w-4 h-4 rounded-pill text-gray-400 hover:text-gray-900 hover:bg-gray-100 cursor-pointer" @click="removeFile(idx)">
+                      <LucideIcon name="X" :size="12" />
+                    </button>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="resource-tree-stats">
-          <span v-if="selectionStatsLoading" class="vercel-text-secondary">统计中…</span>
-          <span v-else class="vercel-text-secondary">已选文件：<strong>{{ selectionStats.fileCount }}</strong>，总大小：<strong>{{ formatFileSize(selectionStats.totalBytes) }}</strong></span>
+        <!-- 3. 115 同步 -->
+        <div
+          v-if="taskForm.cloudAccountType === 'CLOUD115' && taskForm.syncDirection !== 'UPLOAD_ONLY'"
+          v-show="activeTab === 'cloud115'"
+          class="space-y-4"
+        >
+          <div class="rounded-md bg-gray-50 p-4 space-y-4">
+            <div class="g-form-section-title">115 分类轮换同步</div>
+            <p class="text-xs text-gray-500 leading-relaxed">启用后，系统会自动同步指定分类的最新文件，并删除本地超出保留范围的旧文件，始终保持总量一致。</p>
+
+            <div>
+              <label class="g-label">启用分类轮换</label>
+              <div class="flex items-center gap-2">
+                <GSwitch v-model="taskForm.categoryFilterEnabled" />
+                <span class="text-sm text-gray-600">{{ taskForm.categoryFilterEnabled ? '启用' : '关闭' }}</span>
+              </div>
+              <p class="mt-1 text-xs text-gray-400">仅支持递归下载模式，文件夹打包模式会自动降级</p>
+            </div>
+
+            <template v-if="taskForm.categoryFilterEnabled">
+              <div class="g-form-grid">
+                <div>
+                  <label class="g-label">文件分类</label>
+                  <GSelect
+                    v-model="taskForm.categoryCode"
+                    :options="[
+                      { label: '文档', value: '1' },
+                      { label: '图片', value: '2' },
+                      { label: '音乐', value: '3' },
+                      { label: '视频', value: '4' },
+                      { label: '压缩包', value: '5' },
+                      { label: '应用', value: '6' },
+                      { label: '书籍', value: '7' }
+                    ]"
+                  />
+                </div>
+
+                <div>
+                  <label class="g-label">限制类型</label>
+                  <div class="flex rounded-md bg-gray-100 p-0.5 gap-0.5">
+                    <button
+                      type="button"
+                      class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                      :class="taskForm.categoryFilterType === 'COUNT' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                      @click="taskForm.categoryFilterType = 'COUNT'"
+                    >按数量</button>
+                    <button
+                      type="button"
+                      class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                      :class="taskForm.categoryFilterType === 'SIZE' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                      @click="taskForm.categoryFilterType = 'SIZE'"
+                    >按容量</button>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="g-label">{{ taskForm.categoryFilterType === 'COUNT' ? '保留数量' : '保留容量' }}</label>
+                  <GInputNumber v-model="taskForm.categoryLimitValue" :min="1" />
+                  <p class="mt-1 text-xs text-gray-400">{{ taskForm.categoryFilterType === 'COUNT' ? '个' : 'GB' }}</p>
+                </div>
+
+                <div>
+                  <label class="g-label">排序字段</label>
+                  <GSelect
+                    v-model="taskForm.categorySortField"
+                    :options="[
+                      { label: '更新时间', value: 'user_utime' },
+                      { label: '文件名', value: 'file_name' },
+                      { label: '文件大小', value: 'file_size' }
+                    ]"
+                  />
+                </div>
+
+                <div>
+                  <label class="g-label">排序方向</label>
+                  <div class="flex rounded-md bg-gray-100 p-0.5 gap-0.5">
+                    <button
+                      type="button"
+                      class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                      :class="!taskForm.categorySortAsc ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                      @click="taskForm.categorySortAsc = false"
+                    >降序（最新/最大在前）</button>
+                    <button
+                      type="button"
+                      class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                      :class="taskForm.categorySortAsc ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                      @click="taskForm.categorySortAsc = true"
+                    >升序（最旧/最小在前）</button>
+                  </div>
+                </div>
+              </div>
+
+              <GAlert type="warning">
+                双向同步模式下启用分类轮换时，本地独有的文件将<strong>不会上传</strong>到云端，系统会以云端文件列表为准进行同步。
+              </GAlert>
+
+              <div>
+                <label class="g-label">SHA1 校验</label>
+                <div class="flex items-center gap-2">
+                  <GSwitch v-model="taskForm.hashCompareEnabled" />
+                  <span class="text-sm text-gray-600">{{ taskForm.hashCompareEnabled ? '启用' : '关闭' }}</span>
+                </div>
+                <p class="mt-1 text-xs text-gray-400">默认按文件名和大小跳过已存在文件，启用后再比对 SHA1</p>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- 4. 高级设置 -->
+        <div v-show="activeTab === 'advanced'" class="space-y-4">
+
+          <div class="rounded-md bg-gray-50 p-4 space-y-2">
+            <div class="g-form-section-title">冲突处理</div>
+            <div>
+              <label class="g-label">冲突策略</label>
+              <div class="flex rounded-md bg-gray-100 p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.conflictStrategy === 'AUTO_RENAME' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="taskForm.conflictStrategy = 'AUTO_RENAME'"
+                >自动重命名</button>
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.conflictStrategy === 'OVERWRITE_CLOUD' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="taskForm.conflictStrategy = 'OVERWRITE_CLOUD'"
+                >覆盖远程</button>
+                <button
+                  type="button"
+                  class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                  :class="taskForm.conflictStrategy === 'KEEP_CLOUD' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                  @click="taskForm.conflictStrategy = 'KEEP_CLOUD'"
+                >保留远程</button>
+              </div>
+            </div>
+            <p class="text-xs text-gray-500 leading-relaxed pb-2">{{ getConflictStrategyDesc(taskForm.conflictStrategy) }}</p>
+          </div>
+
+          <div class="rounded-md bg-gray-50 p-4 space-y-4">
+            <div class="g-form-section-title">传输设置</div>
+
+            <div v-if="taskForm.syncDirection !== 'DOWNLOAD_ONLY'" class="g-form-grid">
+              <div>
+                <label class="g-label">上传速度限制</label>
+                <GInputNumber v-model="taskForm.uploadSpeedLimit" :min="0" :max="102400" />
+                <p class="mt-1 text-xs text-gray-400">KB/s，限制单个文件的上传速度</p>
+              </div>
+              <div>
+                <label class="g-label">实时同步</label>
+                <div class="flex items-center gap-2">
+                  <GSwitch v-model="taskForm.realTimeSync" />
+                  <span class="text-sm text-gray-600">{{ taskForm.realTimeSync ? '启用' : '关闭' }}</span>
+                </div>
+                <p class="mt-1 text-xs text-gray-400">监控本地文件变化，立即同步到云端</p>
+              </div>
+            </div>
+
+            <div v-if="taskForm.syncDirection !== 'UPLOAD_ONLY'">
+              <div class="flex gap-4">
+                <div class="flex-1 min-w-0">
+                  <label class="g-label">下载方式</label>
+                  <div class="flex rounded-md bg-gray-100 p-0.5 gap-0.5">
+                    <button
+                      type="button"
+                      class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                      :class="taskForm.downloadMode === 'FOLDER_PACK' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                      @click="taskForm.downloadMode = 'FOLDER_PACK'"
+                    >文件夹打包</button>
+                    <button
+                      type="button"
+                      class="flex-1 h-8 px-2 text-[13px] font-medium rounded transition-colors cursor-pointer"
+                      :class="taskForm.downloadMode === 'RECURSIVE_FILES' ? 'bg-white text-gray-900 shadow-border' : 'text-gray-500 hover:text-gray-900'"
+                      @click="taskForm.downloadMode = 'RECURSIVE_FILES'"
+                    >递归下载</button>
+                  </div>
+                </div>
+                <div v-if="taskForm.downloadMode === 'RECURSIVE_FILES'" class="w-[140px] shrink-0">
+                  <label class="g-label">下载线程数</label>
+                  <GInputNumber v-model="taskForm.downloadThreads" :min="1" :max="10" />
+                  <p class="mt-1 text-xs text-gray-400">建议 1-5</p>
+                </div>
+              </div>
+              <p class="mt-2 text-xs text-gray-500 leading-relaxed">{{ taskForm.downloadMode === 'FOLDER_PACK' ? '速度快，但不支持增量同步' : '支持跳过本地已存在文件，实现增量同步' }}</p>
+            </div>
+          </div>
+
+          <div class="rounded-md bg-gray-50 p-4">
+            <div class="g-form-section-title">删除同步</div>
+            <div class="g-form-grid">
+              <div>
+                <label class="g-label">删除同步</label>
+                <div class="flex items-center gap-2">
+                  <GSwitch v-model="taskForm.deleteSyncEnabled" />
+                  <span class="text-sm text-gray-600">{{ taskForm.deleteSyncEnabled ? '启用' : '关闭' }}</span>
+                </div>
+                <p class="mt-1 text-xs text-gray-400">本地删除的文件会同步删除云端</p>
+              </div>
+              <div v-if="taskForm.deleteSyncEnabled">
+                <label class="g-label">保留云端版本</label>
+                <div class="flex items-center gap-2">
+                  <GSwitch v-model="taskForm.keepCloudOnLocalDelete" />
+                  <span class="text-sm text-gray-600">{{ taskForm.keepCloudOnLocalDelete ? '保留' : '删除' }}</span>
+                </div>
+                <p class="mt-1 text-xs text-gray-400">本地删除时是否保留云端文件</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </GTabs>
+    </TaskEditorDialog>
+
+    <!-- 资源选择对话框 -->
+    <GDialog v-model="resourceSelectorVisible" :title="resourceSelectorTitle" width="760px">
+      <div class="space-y-4">
+        <GAlert type="info">根目录：{{ resourceSelectorRoot || '未设置' }}</GAlert>
+
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2">
+            <GSwitch v-model="includeChildrenByDefault" />
+            <span class="text-sm text-gray-600">{{ includeChildrenByDefault ? '勾选文件夹默认包含子项' : '勾选文件夹不联动' }}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <GButton size="small" @click="selectAllResources">全选</GButton>
+            <GButton size="small" @click="invertLoadedResources">反选</GButton>
+            <GButton size="small" @click="clearResourceSelection">清除选择</GButton>
+          </div>
+        </div>
+
+        <div class="relative rounded-md bg-white shadow-border-light min-h-[300px] max-h-[400px] overflow-y-auto p-1">
+          <div
+            v-for="node in resourceTreeView"
+            :key="node.key"
+            class="flex items-center gap-1.5 py-1 pr-2 rounded hover:bg-gray-50"
+            :style="{ paddingLeft: (node.depth * 18 + 4) + 'px' }"
+            @click="!node.data.leaf && toggleResourceExpand(node)"
+          >
+            <span class="w-4 h-4 shrink-0 flex items-center justify-center text-gray-400">
+              <LucideIcon v-if="node.loading" name="Loader2" :size="14" class="animate-spin" />
+              <LucideIcon v-else-if="!node.data.leaf" :name="node.expanded ? 'ChevronDown' : 'ChevronRight'" :size="14" />
+            </span>
+            <span @click.stop>
+              <GCheckbox
+                :model-value="node.checked"
+                :indeterminate="node.half"
+                @update:model-value="toggleResourceCheck(node)"
+              />
+            </span>
+            <LucideIcon v-if="node.data.isDir" name="FolderOpen" :size="16" class="text-warning shrink-0" />
+            <LucideIcon v-else name="File" :size="16" class="text-gray-400 shrink-0" />
+            <span class="text-sm text-gray-900 truncate" :title="node.data.label">{{ node.data.label }}</span>
+            <span v-if="!node.data.isDir && node.data.size != null" class="ml-auto text-xs text-gray-400 font-mono shrink-0">{{ formatFileSize(node.data.size) }}</span>
+          </div>
+          <div v-if="loadingResourceTree" class="absolute inset-0 z-10 flex items-center justify-center bg-white/70">
+            <GSpin text="加载中..." />
+          </div>
+        </div>
+
+        <div class="text-sm text-gray-500">
+          <span v-if="selectionStatsLoading">统计中…</span>
+          <span v-else>已选文件：<strong class="font-semibold text-gray-900">{{ selectionStats.fileCount }}</strong>，总大小：<strong class="font-semibold text-gray-900">{{ formatFileSize(selectionStats.totalBytes) }}</strong></span>
         </div>
       </div>
       <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="resourceSelectorVisible = false" class="btn-secondary">取消</el-button>
-          <el-button type="primary" @click="confirmResourceSelection" class="btn-primary">确定</el-button>
-        </div>
+        <GButton @click="resourceSelectorVisible = false">取消</GButton>
+        <GButton type="primary" @click="confirmResourceSelection">确定</GButton>
       </template>
-    </el-dialog>
+    </GDialog>
 
-
-    
     <!-- 文件选择对话框 -->
-    <el-dialog v-model="fileSelectorVisible" title="选择云端文件" width="700px" class="vercel-dialog">
-      <div class="file-selector-dialog">
-        <div class="vercel-alert vercel-alert--info" style="margin-bottom: 16px;">
-          <div class="vercel-alert__icon"><LucideIcon name="Info" size="18" /></div>
-          <div class="vercel-alert__content">当前目录: {{ taskForm.cloudPath || '未设置' }}</div>
-        </div>
-        <div v-loading="loadingFiles" style="min-height: 300px;">
-          <div v-if="availableFiles.length === 0" style="text-align: center; padding: 60px 0; color: #909399;">
+    <GDialog v-model="fileSelectorVisible" title="选择云端文件" width="760px">
+      <div class="space-y-4">
+        <GAlert type="info">当前目录: {{ taskForm.cloudPath || '未设置' }}</GAlert>
+        <div class="relative min-h-[300px]">
+          <div v-if="availableFiles.length === 0" class="text-center py-[60px] text-sm text-gray-400">
             该目录下没有文件
           </div>
-          <el-checkbox-group v-else v-model="selectedFilesTemp" style="display: flex; flex-direction: column;">
-            <el-checkbox v-for="file in availableFiles" :key="file.fid" :label="file.fn" style="margin: 8px 0;">
-              <div style="display: flex; align-items: center;">
-                <span style="flex: 1;">{{ file.fn }}</span>
-                <span style="color: #909399; font-size: 12px;">{{ formatFileSize(file.fs) }}</span>
-              </div>
-            </el-checkbox>
-          </el-checkbox-group>
+          <div v-else class="flex flex-col">
+            <label v-for="file in availableFiles" :key="file.fid" class="flex items-center gap-2 py-2 cursor-pointer">
+              <input
+                type="checkbox"
+                class="accent-link"
+                :checked="selectedFilesTemp.includes(file.fn)"
+                @change="$event.target.checked ? selectedFilesTemp.push(file.fn) : selectedFilesTemp.splice(selectedFilesTemp.indexOf(file.fn), 1)"
+              />
+              <span class="flex-1 text-sm text-gray-900">{{ file.fn }}</span>
+              <span class="text-xs text-gray-400">{{ formatFileSize(file.fs) }}</span>
+            </label>
+          </div>
+          <div v-if="loadingFiles" class="absolute inset-0 z-10 flex items-center justify-center bg-white/70">
+            <GSpin text="加载中..." />
+          </div>
         </div>
-        <div v-if="availableFiles.length > 0" style="margin-top: 16px; padding-top: 12px; border-top: 1px solid #ebeef5;">
-          <el-button size="small" @click="selectedFilesTemp = availableFiles.map(f => f.fn)">全选</el-button>
-          <el-button size="small" @click="selectedFilesTemp = []">清空</el-button>
-          <span style="margin-left: 12px; color: #606266;">已选择 {{ selectedFilesTemp.length }} / {{ availableFiles.length }}</span>
+        <div v-if="availableFiles.length > 0" class="flex items-center gap-2 pt-3 shadow-[0_-1px_0_0_rgba(0,0,0,0.08)]">
+          <GButton size="small" @click="selectedFilesTemp = availableFiles.map(f => f.fn)">全选</GButton>
+          <GButton size="small" @click="selectedFilesTemp = []">清空</GButton>
+          <span class="ml-2 text-sm text-gray-500">已选择 {{ selectedFilesTemp.length }} / {{ availableFiles.length }}</span>
         </div>
       </div>
       <template #footer>
-        <el-button @click="fileSelectorVisible = false">取消</el-button>
-        <el-button type="primary" @click="confirmFileSelection">确定 ({{ selectedFilesTemp.length }})</el-button>
+        <GButton @click="fileSelectorVisible = false">取消</GButton>
+        <GButton type="primary" @click="confirmFileSelection">确定 ({{ selectedFilesTemp.length }})</GButton>
       </template>
-    </el-dialog>
-    
-
+    </GDialog>
 
     <!-- 同步预览对话框 -->
-    <el-dialog
-      v-model="previewDialogVisible"
-      title="同步预览"
-      width="800px"
-      class="vercel-dialog"
-    >
-      <div v-loading="previewLoading" class="preview-content">
-        <div v-if="previewData" class="preview-stats">
-          <el-row :gutter="16">
-            <el-col :span="6">
-              <div class="stat-card">
-                <div class="stat-value upload">{{ previewData.stats?.uploadCount || 0 }}</div>
-                <div class="stat-label">待上传</div>
-                <div class="stat-size" v-if="previewData.stats?.uploadBytes">{{ formatFileSize(previewData.stats.uploadBytes) }}</div>
-              </div>
-            </el-col>
-            <el-col :span="6">
-              <div class="stat-card">
-                <div class="stat-value download">{{ previewData.stats?.downloadCount || 0 }}</div>
-                <div class="stat-label">待下载</div>
-                <div class="stat-size" v-if="previewData.stats?.downloadBytes">{{ formatFileSize(previewData.stats.downloadBytes) }}</div>
-              </div>
-            </el-col>
-            <el-col :span="6">
-              <div class="stat-card">
-                <div class="stat-value delete">{{ previewData.stats?.deleteCount || 0 }}</div>
-                <div class="stat-label">待删除</div>
-                <div class="stat-size" v-if="previewData.stats?.deleteBytes">{{ formatFileSize(previewData.stats.deleteBytes) }}</div>
-              </div>
-            </el-col>
-            <el-col :span="6">
-              <div class="stat-card">
-                <div class="stat-value skip">{{ previewData.stats?.skipCount || 0 }}</div>
-                <div class="stat-label">跳过</div>
-              </div>
-            </el-col>
-          </el-row>
+    <GDialog v-model="previewDialogVisible" title="同步预览" width="760px">
+      <div class="relative space-y-4">
+        <div v-if="previewData" class="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div class="rounded-md bg-gray-50 p-4 text-center">
+            <div class="text-2xl font-semibold text-success-text">{{ previewData.stats?.uploadCount || 0 }}</div>
+            <div class="text-xs text-gray-500 mt-1">待上传</div>
+            <div class="text-xs text-gray-400 mt-0.5" v-if="previewData.stats?.uploadBytes">{{ formatFileSize(previewData.stats.uploadBytes) }}</div>
+          </div>
+          <div class="rounded-md bg-gray-50 p-4 text-center">
+            <div class="text-2xl font-semibold text-link">{{ previewData.stats?.downloadCount || 0 }}</div>
+            <div class="text-xs text-gray-500 mt-1">待下载</div>
+            <div class="text-xs text-gray-400 mt-0.5" v-if="previewData.stats?.downloadBytes">{{ formatFileSize(previewData.stats.downloadBytes) }}</div>
+          </div>
+          <div class="rounded-md bg-gray-50 p-4 text-center">
+            <div class="text-2xl font-semibold text-danger-text">{{ previewData.stats?.deleteCount || 0 }}</div>
+            <div class="text-xs text-gray-500 mt-1">待删除</div>
+            <div class="text-xs text-gray-400 mt-0.5" v-if="previewData.stats?.deleteBytes">{{ formatFileSize(previewData.stats.deleteBytes) }}</div>
+          </div>
+          <div class="rounded-md bg-gray-50 p-4 text-center">
+            <div class="text-2xl font-semibold text-gray-500">{{ previewData.stats?.skipCount || 0 }}</div>
+            <div class="text-xs text-gray-500 mt-1">跳过</div>
+          </div>
         </div>
 
-        <el-tabs v-if="previewData" class="preview-tabs">
-          <el-tab-pane :label="`待上传 (${previewData.toUpload?.length || 0})`">
-            <el-table :data="previewData.toUpload || []" height="300" size="small">
-              <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
-              <el-table-column prop="filePath" label="路径" min-width="250" show-overflow-tooltip />
-              <el-table-column prop="fileSize" label="大小" width="100">
-                <template #default="{ row }">{{ formatFileSize(row.fileSize) }}</template>
-              </el-table-column>
-            </el-table>
-          </el-tab-pane>
-          <el-tab-pane :label="`待下载 (${previewData.toDownload?.length || 0})`">
-            <el-table :data="previewData.toDownload || []" height="300" size="small">
-              <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
-              <el-table-column prop="filePath" label="路径" min-width="250" show-overflow-tooltip />
-              <el-table-column prop="fileSize" label="大小" width="100">
-                <template #default="{ row }">{{ formatFileSize(row.fileSize) }}</template>
-              </el-table-column>
-            </el-table>
-          </el-tab-pane>
-          <el-tab-pane :label="`待删除 (${previewData.toDelete?.length || 0})`">
-            <el-table :data="previewData.toDelete || []" height="300" size="small">
-              <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
-              <el-table-column prop="filePath" label="路径" min-width="250" show-overflow-tooltip />
-            </el-table>
-          </el-tab-pane>
-          <el-tab-pane :label="`跳过 (${previewData.toSkip?.length || 0})`">
-            <el-table :data="previewData.toSkip || []" height="300" size="small">
-              <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
-              <el-table-column prop="filePath" label="路径" min-width="250" show-overflow-tooltip />
-              <el-table-column prop="reason" label="原因" min-width="150" />
-            </el-table>
-          </el-tab-pane>
-        </el-tabs>
+        <GTabs
+          v-if="previewData"
+          v-model="previewTab"
+          :tabs="[
+            { label: `待上传 (${previewData.toUpload?.length || 0})`, name: 'upload' },
+            { label: `待下载 (${previewData.toDownload?.length || 0})`, name: 'download' },
+            { label: `待删除 (${previewData.toDelete?.length || 0})`, name: 'delete' },
+            { label: `跳过 (${previewData.toSkip?.length || 0})`, name: 'skip' }
+          ]"
+        >
+          <div v-show="previewTab === 'upload'" class="max-h-[300px] overflow-y-auto">
+            <GTable
+              :data="previewData.toUpload || []"
+              :columns="[
+                { key: 'fileName', label: '文件名', slot: 'fileName' },
+                { key: 'filePath', label: '路径', slot: 'filePath' },
+                { key: 'fileSize', label: '大小', width: '100px', slot: 'fileSize' }
+              ]"
+            >
+              <template #cell-fileName="{ row }"><span class="block max-w-[220px] truncate" :title="row.fileName">{{ row.fileName }}</span></template>
+              <template #cell-filePath="{ row }"><span class="block max-w-[280px] truncate" :title="row.filePath">{{ row.filePath }}</span></template>
+              <template #cell-fileSize="{ row }">{{ formatFileSize(row.fileSize) }}</template>
+            </GTable>
+          </div>
+          <div v-show="previewTab === 'download'" class="max-h-[300px] overflow-y-auto">
+            <GTable
+              :data="previewData.toDownload || []"
+              :columns="[
+                { key: 'fileName', label: '文件名', slot: 'fileName' },
+                { key: 'filePath', label: '路径', slot: 'filePath' },
+                { key: 'fileSize', label: '大小', width: '100px', slot: 'fileSize' }
+              ]"
+            >
+              <template #cell-fileName="{ row }"><span class="block max-w-[220px] truncate" :title="row.fileName">{{ row.fileName }}</span></template>
+              <template #cell-filePath="{ row }"><span class="block max-w-[280px] truncate" :title="row.filePath">{{ row.filePath }}</span></template>
+              <template #cell-fileSize="{ row }">{{ formatFileSize(row.fileSize) }}</template>
+            </GTable>
+          </div>
+          <div v-show="previewTab === 'delete'" class="max-h-[300px] overflow-y-auto">
+            <GTable
+              :data="previewData.toDelete || []"
+              :columns="[
+                { key: 'fileName', label: '文件名', slot: 'fileName' },
+                { key: 'filePath', label: '路径', slot: 'filePath' }
+              ]"
+            >
+              <template #cell-fileName="{ row }"><span class="block max-w-[220px] truncate" :title="row.fileName">{{ row.fileName }}</span></template>
+              <template #cell-filePath="{ row }"><span class="block max-w-[280px] truncate" :title="row.filePath">{{ row.filePath }}</span></template>
+            </GTable>
+          </div>
+          <div v-show="previewTab === 'skip'" class="max-h-[300px] overflow-y-auto">
+            <GTable
+              :data="previewData.toSkip || []"
+              :columns="[
+                { key: 'fileName', label: '文件名', slot: 'fileName' },
+                { key: 'filePath', label: '路径', slot: 'filePath' },
+                { key: 'reason', label: '原因' }
+              ]"
+            >
+              <template #cell-fileName="{ row }"><span class="block max-w-[220px] truncate" :title="row.fileName">{{ row.fileName }}</span></template>
+              <template #cell-filePath="{ row }"><span class="block max-w-[280px] truncate" :title="row.filePath">{{ row.filePath }}</span></template>
+            </GTable>
+          </div>
+        </GTabs>
+
+        <div v-if="previewLoading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/70">
+          <GSpin text="加载中..." />
+        </div>
       </div>
-    </el-dialog>
+    </GDialog>
 
     <!-- 任务黑名单对话框 -->
-    <el-dialog
-      v-model="taskBlacklistDialogVisible"
-      title="任务黑名单"
-      width="700px"
-      class="vercel-dialog"
-    >
-      <div class="task-blacklist-header">
-        <el-input
-          v-model="taskBlacklistKeyword"
-          placeholder="搜索文件名、番号..."
-          style="width: 300px"
-          clearable
-          @keyup.enter="fetchTaskBlacklist"
-        >
-          <template #append>
-            <el-button @click="fetchTaskBlacklist">
-              <LucideIcon name="Search" size="14" />
-            </el-button>
-          </template>
-        </el-input>
+    <GDialog v-model="taskBlacklistDialogVisible" title="任务黑名单" width="760px">
+      <div class="space-y-4">
+        <div class="flex items-center gap-2">
+          <div class="w-[300px]">
+            <GInput
+              v-model="taskBlacklistKeyword"
+              placeholder="搜索文件名、番号..."
+              clearable
+              @enter="fetchTaskBlacklist"
+            />
+          </div>
+          <GButton icon="Search" @click="fetchTaskBlacklist" />
+        </div>
+        <div class="max-h-[400px] overflow-y-auto">
+          <GTable
+            :data="taskBlacklistData"
+            :columns="[
+              { key: 'fileName', label: '文件名', slot: 'fileName' },
+              { key: 'baseCode', label: '番号', width: '120px', slot: 'baseCode' },
+              { key: 'reason', label: '原因' },
+              { key: 'createdAt', label: '添加时间', width: '160px', slot: 'createdAt' },
+              { key: 'ops', label: '操作', width: '70px', align: 'center', slot: 'ops' }
+            ]"
+            row-key="id"
+            :loading="taskBlacklistLoading"
+          >
+            <template #cell-fileName="{ row }">
+              <div class="flex items-center gap-1.5">
+                <LucideIcon name="File" :size="16" class="text-gray-400 shrink-0" />
+                <span class="truncate" :title="row.fileName">{{ row.fileName }}</span>
+              </div>
+            </template>
+            <template #cell-baseCode="{ row }">
+              <GTag v-if="row.baseCode" type="info">{{ row.baseCode }}</GTag>
+            </template>
+            <template #cell-createdAt="{ row }">{{ formatDate(row.createdAt) }}</template>
+            <template #cell-ops="{ row }">
+              <button
+                type="button"
+                class="inline-flex items-center justify-center w-7 h-7 rounded-pill text-gray-400 hover:text-danger-text hover:bg-danger-light transition-colors cursor-pointer"
+                @click="removeFromTaskBlacklist(row.id)"
+              >
+                <LucideIcon name="X" :size="14" />
+              </button>
+            </template>
+          </GTable>
+        </div>
       </div>
-      <el-table
-        v-loading="taskBlacklistLoading"
-        :data="taskBlacklistData"
-        height="400"
-        size="small"
-        class="vercel-table"
+    </GDialog>
+
+    <!-- 调度状态抽屉 -->
+    <GDrawer v-model="schedulerDrawerVisible" title="调度状态" size="720px">
+      <GAlert v-if="schedulerStatus?.quartz?.error" type="error" class="mb-4">{{ schedulerStatus.quartz.error }}</GAlert>
+
+      <div v-if="schedulerStatus?.quartz" class="rounded-md shadow-border-light p-4 mb-3">
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-3">
+          <div>
+            <dt class="text-xs text-gray-500">调度器名称</dt>
+            <dd class="text-sm text-gray-900 mt-0.5 break-all">{{ schedulerStatus.quartz.schedulerName }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">实例ID</dt>
+            <dd class="text-sm text-gray-900 mt-0.5 break-all">{{ schedulerStatus.quartz.schedulerInstanceId }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">已启动</dt>
+            <dd class="text-sm text-gray-900 mt-0.5">{{ schedulerStatus.quartz.started ? '是' : '否' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">待机模式</dt>
+            <dd class="text-sm text-gray-900 mt-0.5">{{ schedulerStatus.quartz.standbyMode ? '是' : '否' }}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div v-if="schedulerStatus?.counts" class="rounded-md shadow-border-light p-4 mb-3">
+        <dl class="grid grid-cols-3 gap-x-6 gap-y-3">
+          <div>
+            <dt class="text-xs text-gray-500">同步 启用/已调度</dt>
+            <dd class="text-sm text-gray-900 mt-0.5">{{ schedulerStatus.counts.syncEnabled }}/{{ schedulerStatus.counts.syncScheduled }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">STRM(视频) 启用/已调度</dt>
+            <dd class="text-sm text-gray-900 mt-0.5">{{ schedulerStatus.counts.videoStrmEnabled }}/{{ schedulerStatus.counts.videoStrmScheduled }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">排重 启用/已调度</dt>
+            <dd class="text-sm text-gray-900 mt-0.5">{{ schedulerStatus.counts.duplicateEnabled }}/{{ schedulerStatus.counts.duplicateScheduled }}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <GTable
+        :data="schedulerStatus?.triggers || []"
+        :columns="[
+          { key: 'jobGroup', label: '任务组', width: '140px' },
+          { key: 'jobKey', label: '任务', width: '180px' },
+          { key: 'triggerGroup', label: '触发器组', width: '140px' },
+          { key: 'triggerKey', label: '触发器', width: '180px' },
+          { key: 'state', label: '状态', width: '100px', slot: 'state' },
+          { key: 'nextFireTime', label: '下次执行', width: '190px' },
+          { key: 'previousFireTime', label: '上次执行', width: '190px' },
+          { key: 'cron', label: 'Cron表达式' }
+        ]"
+        :loading="schedulerLoading"
       >
-        <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div class="file-cell">
-              <LucideIcon name="File" size="16" class="file-icon" />
-              <span>{{ row.fileName }}</span>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="baseCode" label="番号" width="120">
-          <template #default="{ row }">
-            <el-tag v-if="row.baseCode" size="small" type="info">{{ row.baseCode }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="reason" label="原因" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="createdAt" label="添加时间" width="160">
-          <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="80" align="center">
-          <template #default="{ row }">
-            <el-button size="small" class="btn-icon-delete" @click="removeFromTaskBlacklist(row.id)" circle>
-              <LucideIcon name="X" size="14" />
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-dialog>
-
-    <el-drawer v-model="schedulerDrawerVisible" title="调度状态" size="720px" class="vercel-drawer">
-      <div v-if="schedulerStatus?.quartz?.error" class="vercel-alert vercel-alert--error" style="margin-bottom: 16px;">
-        <div class="vercel-alert__icon"><LucideIcon name="AlertCircle" size="18" /></div>
-        <div class="vercel-alert__content">{{ schedulerStatus.quartz.error }}</div>
-      </div>
-      <el-descriptions v-if="schedulerStatus?.quartz" :column="2" border style="margin-bottom: 12px;">
-        <el-descriptions-item label="调度器名称">{{ schedulerStatus.quartz.schedulerName }}</el-descriptions-item>
-        <el-descriptions-item label="实例ID">{{ schedulerStatus.quartz.schedulerInstanceId }}</el-descriptions-item>
-        <el-descriptions-item label="已启动">{{ schedulerStatus.quartz.started ? '是' : '否' }}</el-descriptions-item>
-        <el-descriptions-item label="待机模式">{{ schedulerStatus.quartz.standbyMode ? '是' : '否' }}</el-descriptions-item>
-      </el-descriptions>
-      <el-descriptions v-if="schedulerStatus?.counts" :column="3" border style="margin-bottom: 12px;">
-        <el-descriptions-item label="同步 启用/已调度">{{ schedulerStatus.counts.syncEnabled }}/{{ schedulerStatus.counts.syncScheduled }}</el-descriptions-item>
-        <el-descriptions-item label="STRM(视频) 启用/已调度">{{ schedulerStatus.counts.videoStrmEnabled }}/{{ schedulerStatus.counts.videoStrmScheduled }}</el-descriptions-item>
-        <el-descriptions-item label="排重 启用/已调度">{{ schedulerStatus.counts.duplicateEnabled }}/{{ schedulerStatus.counts.duplicateScheduled }}</el-descriptions-item>
-      </el-descriptions>
-
-      <el-table :data="schedulerStatus?.triggers || []" size="small" style="width: 100%" v-loading="schedulerLoading">
-        <el-table-column prop="jobGroup" label="任务组" width="140" />
-        <el-table-column prop="jobKey" label="任务" width="180" show-overflow-tooltip />
-        <el-table-column prop="triggerGroup" label="触发器组" width="140" />
-        <el-table-column prop="triggerKey" label="触发器" width="180" show-overflow-tooltip />
-        <el-table-column prop="state" label="状态" width="110">
-          <template #default="{ row }">
-            <el-tag :type="getTriggerStateType(row.state)" size="small">{{ getTriggerStateLabel(row.state) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="nextFireTime" label="下次执行" width="190" />
-        <el-table-column prop="previousFireTime" label="上次执行" width="190" />
-        <el-table-column prop="cron" label="Cron表达式" min-width="180" show-overflow-tooltip />
-      </el-table>
-    </el-drawer>
+        <template #cell-state="{ row }">
+          <GTag :type="getTriggerStateType(row.state)">{{ getTriggerStateLabel(row.state) }}</GTag>
+        </template>
+      </GTable>
+    </GDrawer>
 
     <!-- 模板管理对话框 -->
-    <el-dialog
-      v-model="templateManagerVisible"
-      title="同步模板管理"
-      width="900px"
-      class="vercel-dialog"
-    >
-      <div class="template-manager">
-        <div class="template-header">
-          <el-input
-            v-model="templateSearchKeyword"
-            placeholder="搜索模板名称..."
-            style="width: 300px"
-            clearable
-            @keyup.enter="fetchTemplates"
-          >
-            <template #append>
-              <el-button @click="fetchTemplates">
-                <LucideIcon name="Search" size="14" />
-              </el-button>
-            </template>
-          </el-input>
+    <GDialog v-model="templateManagerVisible" title="同步模板管理" width="760px">
+      <div class="space-y-4">
+        <div class="flex items-center gap-2">
+          <div class="w-[300px]">
+            <GInput
+              v-model="templateSearchKeyword"
+              placeholder="搜索模板名称..."
+              clearable
+              @enter="fetchTemplates"
+            />
+          </div>
+          <GButton icon="Search" @click="fetchTemplates" />
         </div>
-        
-        <el-table :data="templateList" v-loading="templateLoading" size="small">
-          <el-table-column prop="name" label="模板名称" min-width="200" show-overflow-tooltip />
-          <el-table-column prop="description" label="描述" min-width="250" show-overflow-tooltip />
-          <el-table-column label="变量" min-width="200">
-            <template #default="{ row }">
-              <el-tag v-for="v in row.variables" :key="v" size="small" style="margin-right: 4px;">{{ v }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="createdAt" label="创建时间" width="170">
-            <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="200" fixed="right">
-            <template #default="{ row }">
-              <el-button size="small" @click="createTaskFromTemplate(row)">
-                <LucideIcon name="Plus" size="14" />创建任务
-              </el-button>
-              <el-button size="small" class="btn-danger-light" @click="deleteTemplateConfirm(row)">
-                <LucideIcon name="Trash2" size="14" />
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+
+        <GTable
+          :data="templateList"
+          :columns="[
+            { key: 'name', label: '模板名称', slot: 'name' },
+            { key: 'description', label: '描述', slot: 'description' },
+            { key: 'variables', label: '变量', slot: 'variables' },
+            { key: 'createdAt', label: '创建时间', width: '170px', slot: 'createdAt' },
+            { key: 'ops', label: '操作', width: '200px', slot: 'ops' }
+          ]"
+          row-key="id"
+          :loading="templateLoading"
+        >
+          <template #cell-name="{ row }"><span class="block max-w-[200px] truncate" :title="row.name">{{ row.name }}</span></template>
+          <template #cell-description="{ row }"><span class="block max-w-[240px] truncate" :title="row.description">{{ row.description }}</span></template>
+          <template #cell-variables="{ row }">
+            <GTag v-for="v in row.variables" :key="v" type="info" class="mr-1">{{ v }}</GTag>
+          </template>
+          <template #cell-createdAt="{ row }">{{ formatDate(row.createdAt) }}</template>
+          <template #cell-ops="{ row }">
+            <div class="flex items-center gap-1.5">
+              <GButton size="small" icon="Plus" @click="createTaskFromTemplate(row)">创建任务</GButton>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center w-7 h-7 rounded text-danger-text hover:bg-danger-light transition-colors cursor-pointer"
+                @click="deleteTemplateConfirm(row)"
+              >
+                <LucideIcon name="Trash2" :size="14" />
+              </button>
+            </div>
+          </template>
+        </GTable>
       </div>
-    </el-dialog>
+    </GDialog>
 
     <!-- 从模板创建任务对话框 -->
-    <el-dialog
-      v-model="createFromTemplateVisible"
-      title="从模板创建任务"
-      width="600px"
-      class="vercel-dialog"
-    >
-      <div class="create-from-template">
-        <el-form label-position="top">
-          <el-form-item label="选择模板" required>
-            <el-select v-model="selectedTemplateId" style="width: 100%" @change="onTemplateSelect">
-              <el-option
-                v-for="t in templateList"
-                :key="t.id"
-                :label="t.name"
-                :value="t.id"
-              />
-            </el-select>
-          </el-form-item>
-          
-          <div v-if="selectedTemplate?.variables?.length > 0" class="template-variables">
-            <h4>模板变量</h4>
-            <el-form-item v-for="v in selectedTemplate.variables" :key="v" :label="v">
-              <el-input v-model="templateVariables[v]" :placeholder="`请输入 ${v}`" />
-            </el-form-item>
+    <GDialog v-model="createFromTemplateVisible" title="从模板创建任务" width="600px">
+      <div class="space-y-4">
+        <div>
+          <label class="g-label">选择模板 <span class="text-danger-text">*</span></label>
+          <GSelect
+            v-model="selectedTemplateId"
+            :options="templateList.map(t => ({ label: t.name, value: t.id }))"
+            @change="onTemplateSelect"
+          />
+        </div>
+
+        <div v-if="selectedTemplate?.variables?.length > 0" class="space-y-3">
+          <h4 class="text-sm font-semibold text-gray-900">模板变量</h4>
+          <div v-for="v in selectedTemplate.variables" :key="v">
+            <label class="g-label">{{ v }}</label>
+            <GInput v-model="templateVariables[v]" :placeholder="`请输入 ${v}`" />
           </div>
-        </el-form>
+        </div>
       </div>
       <template #footer>
-        <el-button @click="createFromTemplateVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitCreateFromTemplate" :loading="creatingFromTemplate">
+        <GButton @click="createFromTemplateVisible = false">取消</GButton>
+        <GButton type="primary" @click="submitCreateFromTemplate" :loading="creatingFromTemplate">
           创建任务
-        </el-button>
+        </GButton>
       </template>
-    </el-dialog>
+    </GDialog>
 
     <!-- 导入配置对话框 -->
-    <el-dialog
-      v-model="importDialogVisible"
-      title="导入同步任务配置"
-      width="500px"
-      class="vercel-dialog"
-    >
-      <div class="import-config">
-        <el-upload
-          drag
-          :auto-upload="false"
-          :limit="1"
-          :on-change="onImportFileSelected"
-          :on-remove="onImportFileRemoved"
-          accept=".json"
+    <GDialog v-model="importDialogVisible" title="导入同步任务配置" width="480px">
+      <div>
+        <div
+          class="flex flex-col items-center justify-center rounded-md border border-dashed px-4 py-8 cursor-pointer transition-colors"
+          :class="importDragOver ? 'border-link bg-info-light' : 'border-gray-200 hover:border-gray-400'"
+          @click="importInputRef?.click()"
+          @dragover.prevent="importDragOver = true"
+          @dragleave.prevent="importDragOver = false"
+          @drop.prevent="importDragOver = false; onImportFileSelected($event.dataTransfer?.files?.[0])"
         >
-          <LucideIcon name="UploadCloud" size="24" />
-          <div class="el-upload__text">拖拽配置文件到这里，或点击选择</div>
-          <div class="el-upload__tip">支持导入单个任务或批量任务的 JSON 配置文件</div>
-        </el-upload>
+          <LucideIcon name="UploadCloud" :size="24" class="text-gray-400" />
+          <p class="mt-2 text-sm text-gray-600">拖拽配置文件到这里，或点击选择</p>
+          <p class="mt-1 text-xs text-gray-400">支持导入单个任务或批量任务的 JSON 配置文件</p>
+        </div>
+        <input
+          ref="importInputRef"
+          type="file"
+          accept=".json"
+          class="hidden"
+          @change="onImportFileSelected($event.target.files?.[0]); $event.target.value = ''"
+        />
+        <div v-if="importFile" class="mt-3 flex items-center gap-2 rounded-md shadow-border-light px-3 py-2 text-sm text-gray-900">
+          <LucideIcon name="File" :size="14" class="text-gray-400 shrink-0" />
+          <span class="flex-1 truncate" :title="importFile.name">{{ importFile.name }}</span>
+          <button
+            type="button"
+            class="shrink-0 flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-gray-900 hover:bg-gray-50 transition-colors cursor-pointer"
+            aria-label="移除导入文件"
+            @click="onImportFileRemoved"
+          >
+            <LucideIcon name="X" :size="12" />
+          </button>
+        </div>
       </div>
       <template #footer>
-        <el-button @click="importDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitImport" :loading="importing" :disabled="!importFile">
+        <GButton @click="importDialogVisible = false">取消</GButton>
+        <GButton type="primary" @click="submitImport" :loading="importing" :disabled="!importFile">
           导入
-        </el-button>
+        </GButton>
       </template>
-    </el-dialog>
+    </GDialog>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from '@/utils/toast'
+import { confirmDialog } from '@/utils/confirm'
+import { GButton, GInput, GSelect, GInputNumber, GSwitch, GCheckbox, GSlider, GDialog, GDrawer, GTag, GProgress, GAlert, GSpin, GTabs, GTable, GDropdown, GEmpty } from '@/components/ui'
 import LucideIcon from '@/components/LucideIcon'
 import CloudAccountSelect from '@/components/common/AccountSelector/CloudAccountSelect.vue'
 import CloudPathSelector from '@/components/common/PathSelector/CloudPathSelector.vue'
 import LocalPathSelector from '@/components/common/LocalPathSelector/LocalPathSelector.vue'
-import CronScheduler from '@/components/common/CronScheduler/CronScheduler.vue'
+import TaskEditorDialog from '@/components/common/TaskEditorDialog.vue'
+import { useTaskCreation } from '@/composables/useTaskCreation'
 import { syncApi } from '@/api/sync'
 import { schedulerApi } from '@/api/scheduler'
 import { formatDate } from '@/utils/format'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { cacheApi } from '@/api/cache'
 import { fileApi } from '@/api/files'
 import { objectStorageApi } from '@/api/objectStorage'
@@ -1045,11 +1243,17 @@ import { baiduPanFileApi } from '@/api/baiduPan'
 import { useCloudAccountCacheStore } from '@/stores/cloudAccountCache'
 import { isDesktopClient } from '@/utils/desktopRuntime'
 import { isWindowsPath, stripWindowsVerbatimPrefix } from '@/utils/path'
+import { usePageRefresh } from '@/composables/usePageRefresh'
 
 const cloudAccountCache = useCloudAccountCacheStore()
 const desktopClient = isDesktopClient()
 
 const tasks = ref([])
+// 「选择云端文件」弹窗的本地状态：打开时列目录、勾选后再写回 form.specificFiles。
+const fileSelectorVisible = ref(false)
+const loadingFiles = ref(false)
+const availableFiles = ref([])
+const selectedFilesTemp = ref([])
 // 云账号列表直接从 store 读取（带缓存）
 const cloud115AccountsForList = computed(() => cloudAccountCache.cloud115Accounts)
 const baiduAccountsForList = computed(() => cloudAccountCache.baiduAccounts)
@@ -1103,7 +1307,7 @@ const openSchedulerStatus = async () => {
     if (res.success) {
       schedulerStatus.value = res.data || null
     } else {
-      ElMessage.error(res.message || '获取调度状态失败')
+      toast.error(res.message || '获取调度状态失败')
     }
   } finally {
     schedulerLoading.value = false
@@ -1272,7 +1476,7 @@ const loadResourceTreeNode = async (node, resolve) => {
     if (resourceSelectorMode.value === 'LOCAL') {
       const res = await fileApi.local.list({ path: parent.absPath || resourceSelectorRoot.value })
       if (!res.success) {
-        ElMessage.error(res.message || '获取本地内容失败')
+        toast.error(res.message || '获取本地内容失败')
         resolve([])
         return
       }
@@ -1295,7 +1499,7 @@ const loadResourceTreeNode = async (node, resolve) => {
       const currentCloudPath = parent.cloudPath || resourceSelectorRoot.value
       const res = await syncApi.getFolderFiles(currentCloudPath, selectedCloudAccountIdParam.value)
       if (!res.success) {
-        ElMessage.error(res.message || '获取云端内容失败')
+        toast.error(res.message || '获取云端内容失败')
         resolve([])
         return
       }
@@ -1458,9 +1662,9 @@ const confirmResourceSelection = () => {
   taskForm.specificFiles = rules
   resourceSelectorVisible.value = false
   if (rules.length === 0) {
-    ElMessage.success('将同步整个目录')
+    toast.success('将同步整个目录')
   } else {
-    ElMessage.success(`已选择 ${rules.length} 个规则`)
+    toast.success(`已选择 ${rules.length} 个规则`)
   }
 }
 
@@ -1655,9 +1859,9 @@ const fetchCloudAccounts = async () => {
 const updateConflictStrategy = async (task) => {
   try {
     await syncApi.updateConflictStrategy(task.id, task.conflictStrategy)
-    ElMessage.success('冲突策略已更新（运行时生效）')
+    toast.success('冲突策略已更新（运行时生效）')
   } catch (error) {
-    ElMessage.error('更新冲突策略失败')
+    toast.error('更新冲突策略失败')
     throw error
   }
 }
@@ -1781,12 +1985,12 @@ const submitForm = async () => {
     let cloudAccountId = null
     if (taskForm.cloudAccountType === 'OBJECT_STORAGE') {
       if (!taskForm.cloudAccountId) {
-        ElMessage.warning('请选择对象存储账号')
+        toast.warning('请选择对象存储账号')
         return
       }
       const n = Number(taskForm.cloudAccountId)
       if (!Number.isFinite(n)) {
-        ElMessage.warning('对象存储账号 ID 无效')
+        toast.warning('对象存储账号 ID 无效')
         return
       }
       cloudAccountId = n
@@ -1821,11 +2025,11 @@ const submitForm = async () => {
     if (isEdit.value) {
       const res = await syncApi.updateTask(taskForm.id, data)
       savedTask = res.data || { ...data, id: taskForm.id }
-      ElMessage.success('更新成功')
+      toast.success('更新成功')
     } else {
       const res = await syncApi.createTask(data)
       savedTask = res.data || data
-      ElMessage.success('创建成功')
+      toast.success('创建成功')
     }
     if (savedTask) {
       await syncDesktopManagedTask(savedTask)
@@ -1842,12 +2046,12 @@ const submitForm = async () => {
 
 const deleteTask = async (task) => {
   try {
-    await ElMessageBox.confirm('确定要删除该任务吗？', '确认删除', { type: 'warning' })
+    await confirmDialog('确定要删除该任务吗？', '确认删除', { type: 'warning' })
     if (isClientExecutionTask(task) && desktopClient) {
       await syncApi.unwatchClientSync(task.id)
     }
     await syncApi.deleteTask(task.id)
-    ElMessage.success('删除成功')
+    toast.success('删除成功')
     await fetchTasks()
   } catch (error) {
     if (error !== 'cancel') {
@@ -1873,10 +2077,10 @@ const handleDropdownCommand = async (cmd, row) => {
 const showRateLimitAwareError = (message, fallback) => {
   const msg = message || ''
   if (msg.includes('已加入队列') || msg.includes('风控') || msg.includes('队列')) {
-    ElMessage.warning(message || fallback)
+    toast.warning(message || fallback)
     return
   }
-  ElMessage.error(message || fallback)
+  toast.error(message || fallback)
 }
 
 const startTask = async (task) => {
@@ -1897,7 +2101,7 @@ const startTask = async (task) => {
           }
           task.status = 'RUNNING'
           startProgressPolling(task.id)
-          ElMessage.success(resumed.message || '任务已恢复')
+          toast.success(resumed.message || '任务已恢复')
           return
         }
       }
@@ -1935,7 +2139,7 @@ const startTask = async (task) => {
 
     const res = await syncApi.startSync(task.id)
     if (res.success) {
-      ElMessage.success(res.message || '任务已启动')
+      toast.success(res.message || '任务已启动')
       runningProgress.value = {
         taskId: task.id,
         taskName: task.taskName,
@@ -1963,7 +2167,7 @@ const stopTask = async (task) => {
     } else {
       await syncApi.stopSync(task.id)
     }
-    ElMessage.success('任务已停止')
+    toast.success('任务已停止')
     stopProgressPolling(task.id)
     task.status = 'CANCELLED'
     clearRunningProgress(task.id)
@@ -1980,7 +2184,7 @@ const pauseTask = async (task) => {
     } else {
       await syncApi.pauseSync(task.id)
     }
-    ElMessage.success('任务已暂停')
+    toast.success('任务已暂停')
     task.status = 'PAUSED'
     if (runningProgress.value && runningProgress.value.taskId === task.id) {
       runningProgress.value.status = 'PAUSED'
@@ -2095,7 +2299,7 @@ const toggleTask = async (task) => {
     }
     await syncApi.updateTask(task.id, updateData)
     await syncDesktopManagedTask({ ...task, ...updateData })
-    ElMessage.success(task.enabled ? '任务已启用' : '任务已禁用')
+    toast.success(task.enabled ? '任务已启用' : '任务已禁用')
   } catch (error) {
     console.error('更新失败', error)
     task.enabled = !task.enabled
@@ -2167,14 +2371,13 @@ const initTreeSelection = () => {
 }
 
 // 云端目录浏览方法
-const isMobile = ref(false)
+// 全站唯一移动端判定口径（≤768px），不再自建 resize 监听
+const isMobile = useIsMobile()
+
+// 顶栏刷新：任务列表 + 运行状态
+usePageRefresh(() => Promise.all([fetchTasks(), checkRunningTasks()]))
 
 onMounted(async () => {
-  isMobile.value = window.innerWidth <= 768
-  window.addEventListener('resize', () => {
-      isMobile.value = window.innerWidth <= 768
-  })
-  
   // 1. 先获取任务列表
   await fetchTasks()
   await fetchCloudAccounts()
@@ -2223,14 +2426,14 @@ const updateConcurrency = async () => {
   try {
     const res = await syncApi.updateConcurrencyConfig(concurrencyConfig.value.maxConcurrentTasks)
     if (res.success) {
-      ElMessage.success('并发配置已更新')
+      toast.success('并发配置已更新')
       await fetchConcurrencyStatus()
     } else {
-      ElMessage.error(res.message || '更新失败')
+      toast.error(res.message || '更新失败')
     }
   } catch (error) {
     console.error('更新并发配置失败', error)
-    ElMessage.error('更新失败')
+    toast.error('更新失败')
   }
 }
 
@@ -2303,7 +2506,7 @@ const fetchRateLimitStatus = async () => {
 const clearRateLimit = async () => {
   try {
     await syncApi.clearRateLimit()
-    ElMessage.success('风控状态已清除')
+    toast.success('风控状态已清除')
     fetchRateLimitStatus()
   } catch (error) {
     console.error('清除风控失败', error)
@@ -2314,7 +2517,7 @@ const clearPendingQueue = async () => {
   try {
     const res = await syncApi.clearPendingQueue()
     if (res.success) {
-      ElMessage.success(res.message)
+      toast.success(res.message)
       fetchRateLimitStatus()
     }
   } catch (error) {
@@ -2325,7 +2528,7 @@ const clearPendingQueue = async () => {
 // 文件选择相关方法
 const showFileSelector = async () => {
   if (!taskForm.cloudPath) {
-    ElMessage.warning('请先设置云端路径')
+    toast.warning('请先设置云端路径')
     return
   }
   
@@ -2338,11 +2541,11 @@ const showFileSelector = async () => {
     if (res.success) {
       availableFiles.value = (res.data || []).filter(f => String(f.fc) === '1')
     } else {
-      ElMessage.error(res.message || '获取文件列表失败')
+      toast.error(res.message || '获取文件列表失败')
     }
   } catch (error) {
     console.error('获取文件列表失败', error)
-    ElMessage.error('获取文件列表失败')
+    toast.error('获取文件列表失败')
   } finally {
     loadingFiles.value = false
   }
@@ -2351,7 +2554,7 @@ const showFileSelector = async () => {
 const confirmFileSelection = () => {
   taskForm.specificFiles = [...selectedFilesTemp.value]
   fileSelectorVisible.value = false
-  ElMessage.success(`已选择 ${taskForm.specificFiles.length} 个文件`)
+  toast.success(`已选择 ${taskForm.specificFiles.length} 个文件`)
 }
 
 const removeFile = (index) => {
@@ -2373,12 +2576,12 @@ const previewTask = async (task) => {
     if (res.success) {
       previewData.value = res.data
     } else {
-      ElMessage.error(res.message || '预览失败')
+      toast.error(res.message || '预览失败')
       previewDialogVisible.value = false
     }
   } catch (error) {
     console.error('预览失败', error)
-    ElMessage.error('预览失败')
+    toast.error('预览失败')
     previewDialogVisible.value = false
   } finally {
     previewLoading.value = false
@@ -2391,13 +2594,13 @@ const createTemplateFromTask = async (task) => {
     const { templatesApi } = await import('@/api/templates')
     const res = await templatesApi.createTemplateFromTask(task.id)
     if (res.success) {
-      ElMessage.success('模板创建成功')
+      toast.success('模板创建成功')
     } else {
-      ElMessage.error(res.message || '创建模板失败')
+      toast.error(res.message || '创建模板失败')
     }
   } catch (error) {
     console.error('创建模板失败', error)
-    ElMessage.error('创建模板失败')
+    toast.error('创建模板失败')
   }
 }
 
@@ -2413,11 +2616,11 @@ const exportTaskConfig = async (task) => {
       a.download = `task-${task.id}-config.json`
       a.click()
       URL.revokeObjectURL(url)
-      ElMessage.success('配置导出成功')
+      toast.success('配置导出成功')
     }
   } catch (error) {
     console.error('导出失败', error)
-    ElMessage.error('导出失败')
+    toast.error('导出失败')
   }
 }
 
@@ -2445,11 +2648,11 @@ const fetchTemplates = async () => {
     if (res.success) {
       templateList.value = res.data || []
     } else {
-      ElMessage.error(res.message || '获取模板列表失败')
+      toast.error(res.message || '获取模板列表失败')
     }
   } catch (error) {
     console.error('获取模板列表失败', error)
-    ElMessage.error('获取模板列表失败')
+    toast.error('获取模板列表失败')
   } finally {
     templateLoading.value = false
   }
@@ -2457,16 +2660,16 @@ const fetchTemplates = async () => {
 
 const deleteTemplateConfirm = async (template) => {
   try {
-    await ElMessageBox.confirm(`确定删除模板 "${template.name}" 吗？`, '确认删除', {
+    await confirmDialog(`确定删除模板 "${template.name}" 吗？`, '确认删除', {
       type: 'warning'
     })
     const { templatesApi } = await import('@/api/templates')
     const res = await templatesApi.deleteTemplate(template.id)
     if (res.success) {
-      ElMessage.success('模板删除成功')
+      toast.success('模板删除成功')
       await fetchTemplates()
     } else {
-      ElMessage.error(res.message || '删除失败')
+      toast.error(res.message || '删除失败')
     }
   } catch (e) {
     // 用户取消
@@ -2488,7 +2691,7 @@ const onTemplateSelect = (id) => {
 
 const submitCreateFromTemplate = async () => {
   if (!selectedTemplateId.value) {
-    ElMessage.warning('请选择模板')
+    toast.warning('请选择模板')
     return
   }
   creatingFromTemplate.value = true
@@ -2496,15 +2699,15 @@ const submitCreateFromTemplate = async () => {
     const { templatesApi } = await import('@/api/templates')
     const res = await templatesApi.createTaskFromTemplate(selectedTemplateId.value, templateVariables.value)
     if (res.success) {
-      ElMessage.success('任务创建成功')
+      toast.success('任务创建成功')
       createFromTemplateVisible.value = false
       await fetchTasks()
     } else {
-      ElMessage.error(res.message || '创建任务失败')
+      toast.error(res.message || '创建任务失败')
     }
   } catch (error) {
     console.error('创建任务失败', error)
-    ElMessage.error('创建任务失败')
+    toast.error('创建任务失败')
   } finally {
     creatingFromTemplate.value = false
   }
@@ -2531,7 +2734,7 @@ const onImportFileRemoved = () => {
 
 const submitImport = async () => {
   if (!importFile.value) {
-    ElMessage.warning('请选择配置文件')
+    toast.warning('请选择配置文件')
     return
   }
   importing.value = true
@@ -2540,15 +2743,15 @@ const submitImport = async () => {
     const config = JSON.parse(text)
     const res = await syncApi.importTasks(config)
     if (res.success) {
-      ElMessage.success('配置导入成功')
+      toast.success('配置导入成功')
       importDialogVisible.value = false
       await fetchTasks()
     } else {
-      ElMessage.error(res.message || '导入失败')
+      toast.error(res.message || '导入失败')
     }
   } catch (error) {
     console.error('导入失败', error)
-    ElMessage.error('导入失败：' + error.message)
+    toast.error('导入失败：' + error.message)
   } finally {
     importing.value = false
   }
@@ -2610,10 +2813,10 @@ const fetchTaskBlacklist = async () => {
 
 const removeFromTaskBlacklist = async (id) => {
   try {
-    await ElMessageBox.confirm('确定从黑名单中移除该文件？', '确认', { type: 'warning' })
+    await confirmDialog('确定从黑名单中移除该文件？', '确认', { type: 'warning' })
     const res = await syncApi.removeFromFilterList(id)
     if (res.success) {
-      ElMessage.success('移除成功')
+      toast.success('移除成功')
       await fetchTaskBlacklist()
     }
   } catch (error) {
@@ -2623,1106 +2826,227 @@ const removeFromTaskBlacklist = async (id) => {
   }
 }
 
+
+/* =====================================================
+   UI 迁移粘合层：el-form / el-tree 的等价实现
+   （以下代码仅替代 Element 组件行为，业务逻辑未改动）
+   ===================================================== */
+
+// ---- el-form 校验等价实现（规则与 formRules 中已注册的字段一致）----
+const formErrors = reactive({})
+formRef.value = {
+  validate: async () => {
+    const errors = {}
+    if (!taskForm.taskName) errors.taskName = '请输入任务名称'
+    if (!taskForm.localPath) errors.localPath = '请输入本地路径'
+    if (!taskForm.syncDirection) errors.syncDirection = '请选择同步方向'
+    if (!taskForm.syncFrequency) errors.syncFrequency = '请选择同步频率'
+    Object.keys(formErrors).forEach(k => delete formErrors[k])
+    Object.assign(formErrors, errors)
+    if (Object.keys(errors).length > 0) throw errors
+    return true
+  }
+}
+
+// ---- 文件类型树（el-tree 等价实现，复用原 fileTypeTreeData / handleTreeCheck）----
+const fileTypeCheckedKeys = ref(new Set())
+const fileTypeExpandedKeys = ref(new Set())
+
+const fileTypeTreeView = computed(() => {
+  return (fileTypeTreeData.value || []).map(cat => {
+    const children = (cat.children || []).map(leaf => ({
+      id: leaf.id,
+      label: leaf.label,
+      checked: fileTypeCheckedKeys.value.has(leaf.id)
+    }))
+    const checkedCount = children.filter(c => c.checked).length
+    return {
+      id: cat.id,
+      label: cat.label,
+      count: children.length,
+      expanded: fileTypeExpandedKeys.value.has(cat.id),
+      checked: children.length > 0 && checkedCount === children.length,
+      half: checkedCount > 0 && checkedCount < children.length,
+      children
+    }
+  })
+})
+
+const toggleFileTypeExpand = (id) => {
+  const next = new Set(fileTypeExpandedKeys.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  fileTypeExpandedKeys.value = next
+}
+
+const toggleFileTypeLeaf = (id) => {
+  const next = new Set(fileTypeCheckedKeys.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  fileTypeCheckedKeys.value = next
+  handleTreeCheck()
+}
+
+const toggleFileTypeCategory = (catId) => {
+  const cat = (fileTypeTreeData.value || []).find(c => c.id === catId)
+  if (!cat) return
+  const leafIds = (cat.children || []).map(l => l.id)
+  const allChecked = leafIds.length > 0 && leafIds.every(id => fileTypeCheckedKeys.value.has(id))
+  const next = new Set(fileTypeCheckedKeys.value)
+  if (allChecked) leafIds.forEach(id => next.delete(id))
+  else leafIds.forEach(id => next.add(id))
+  fileTypeCheckedKeys.value = next
+  handleTreeCheck()
+}
+
+fileTypeTreeRef.value = {
+  getCheckedKeys: () => Array.from(fileTypeCheckedKeys.value),
+  setCheckedKeys: (keys = []) => {
+    fileTypeCheckedKeys.value = new Set(keys || [])
+  }
+}
+
+// ---- 资源选择树（el-tree lazy 等价实现，复用原 loadResourceTreeNode / handleResourceTreeCheck）----
+const resourceTreeState = ref([])
+const resourceNodeMap = new Map()
+
+const wrapResourceNode = (data, depth) => {
+  const node = reactive({
+    data,
+    key: data.key,
+    depth,
+    expanded: false,
+    loading: false,
+    loaded: false,
+    checked: false,
+    half: false,
+    children: []
+  })
+  resourceNodeMap.set(data.key, node)
+  return node
+}
+
+watch(resourceTreeData, (list) => {
+  resourceNodeMap.clear()
+  resourceTreeState.value = (list || []).map(d => wrapResourceNode(d, 0))
+})
+
+const resourceTreeView = computed(() => {
+  const out = []
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      out.push(n)
+      if (n.expanded && n.children.length) walk(n.children)
+    }
+  }
+  walk(resourceTreeState.value)
+  return out
+})
+
+const isResourceStrict = () => !includeChildrenByDefault.value
+
+const cascadeResourceChildren = (node, checked) => {
+  for (const c of node.children) {
+    c.checked = checked
+    c.half = false
+    cascadeResourceChildren(c, checked)
+  }
+}
+
+const updateResourceAncestors = (node) => {
+  const findChain = (nodes, target, chain) => {
+    for (const n of nodes) {
+      if (n === target) return chain
+      const found = findChain(n.children, target, [...chain, n])
+      if (found) return found
+    }
+    return null
+  }
+  const chain = findChain(resourceTreeState.value, node, []) || []
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const p = chain[i]
+    const total = p.children.length
+    const checkedCount = p.children.filter(c => c.checked).length
+    const halfCount = p.children.filter(c => c.half).length
+    p.checked = total > 0 && checkedCount === total
+    p.half = !p.checked && (checkedCount > 0 || halfCount > 0)
+  }
+}
+
+const setResourceNodeChecked = (node, checked, deep) => {
+  node.checked = checked
+  node.half = false
+  if (deep && !isResourceStrict()) cascadeResourceChildren(node, checked)
+  if (!isResourceStrict()) updateResourceAncestors(node)
+}
+
+const toggleResourceCheck = (node) => {
+  setResourceNodeChecked(node, !node.checked, true)
+  handleResourceTreeCheck()
+}
+
+const toggleResourceExpand = (node) => {
+  if (node.loading) return
+  if (node.expanded) {
+    node.expanded = false
+    return
+  }
+  node.expanded = true
+  if (node.loaded) return
+  node.loading = true
+  loadResourceTreeNode({ data: node.data }, (children) => {
+    const list = children || []
+    node.children = list.map(d => wrapResourceNode(d, node.depth + 1))
+    node.loaded = true
+    node.loading = false
+    // 让原 flattenLoadedKeys 能遍历到已加载的子节点
+    node.data.children = list
+    if (node.checked && !isResourceStrict()) cascadeResourceChildren(node, true)
+    updateResourceAncestors(node)
+  })
+}
+
+resourceTreeRef.value = {
+  setCheckedKeys: (keys = []) => {
+    for (const n of resourceNodeMap.values()) {
+      n.checked = false
+      n.half = false
+    }
+    for (const key of keys || []) {
+      const n = resourceNodeMap.get(key)
+      if (n) setResourceNodeChecked(n, true, true)
+    }
+  },
+  getCheckedKeys: (leafOnly = false) => {
+    const out = []
+    for (const n of resourceNodeMap.values()) {
+      if (!n.checked) continue
+      if (leafOnly && !(n.data && n.data.leaf)) continue
+      out.push(n.key)
+    }
+    return out
+  },
+  getCheckedNodes: (leafOnly = false, includeHalf = false) => {
+    const out = []
+    for (const n of resourceNodeMap.values()) {
+      const match = n.checked || (includeHalf && n.half)
+      if (!match) continue
+      if (leafOnly && !(n.data && n.data.leaf)) continue
+      out.push(n.data)
+    }
+    return out
+  },
+  setChecked: (key, checked, deep = true) => {
+    const n = resourceNodeMap.get(key)
+    if (n) setResourceNodeChecked(n, checked, deep)
+  }
+}
+
+// ---- 预览对话框 tab 状态（原 el-tabs 内部状态）----
+const previewTab = ref('upload')
+
+// ---- 导入配置拖拽状态与文件输入（原 el-upload）----
+const importDragOver = ref(false)
+const importInputRef = ref(null)
+useTaskCreation('Sync', showCreateDialog, () => taskForm)
 </script>
-
-<style lang="scss" scoped>
-// Vercel Design System Styles
-.sync-tasks {
-  // Page Header
-  .page-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    margin-bottom: 24px;
-    gap: 16px;
-
-    @media (max-width: 768px) {
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .page-title-section {
-      flex: 1;
-    }
-
-    .page-subtitle {
-      color: var(--gray-500);
-      font-size: 0.875rem;
-      margin-top: 4px;
-      margin-bottom: 0;
-    }
-
-    .page-actions {
-      display: flex;
-      gap: 12px;
-      flex-shrink: 0;
-
-      @media (max-width: 768px) {
-        width: 100%;
-        
-        .el-button {
-          flex: 1;
-        }
-      }
-    }
-  }
-
-  // 并发控制栏（弱化显示）
-  .concurrency-bar {
-    margin-bottom: 16px;
-    padding: 8px 16px;
-    background: var(--gray-50);
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--gray-100);
-    
-    .concurrency-info {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      
-      .concurrency-label {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 0.75rem;
-        color: var(--gray-500);
-      }
-      
-      .concurrency-value {
-        font-size: 0.75rem;
-        font-weight: 600;
-        color: var(--gray-700);
-        font-family: monospace;
-      }
-      
-      .concurrency-slider {
-        width: 80px;
-        
-        :deep(.el-slider__runway) {
-          margin: 8px 0;
-        }
-      }
-      
-      .concurrency-waiting {
-        font-size: 0.75rem;
-        color: var(--color-warning);
-      }
-    }
-    
-    @media (max-width: 768px) {
-      padding: 8px 12px;
-      
-      .concurrency-info {
-        gap: 8px;
-      }
-    }
-  }
-
-  // Section Card
-  .section-card {
-    padding: 24px;
-
-    @media (max-width: 768px) {
-      padding: 16px;
-    }
-  }
-
-  // Rate Limit Warning
-  .rate-limit-warning {
-    margin-bottom: 20px;
-
-    .rate-limit-actions {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      flex-wrap: wrap;
-      margin-top: 8px;
-    }
-  }
-
-  // Running Progress - Vercel Style
-  .running-progress {
-    margin-bottom: 24px;
-    padding: 20px;
-    border-radius: var(--radius-md);
-    background: var(--pure-white);
-    border: 1px solid var(--gray-100);
-    box-shadow: var(--shadow-border);
-    height: auto;
-    overflow: visible;
-
-    &.paused {
-      border-left: 3px solid #f59e0b;
-      background: linear-gradient(to right, rgba(245, 158, 11, 0.05), transparent);
-    }
-
-    &.error, &.failed {
-      border-left: 3px solid #ef4444;
-      background: linear-gradient(to right, rgba(239, 68, 68, 0.05), transparent);
-    }
-
-    &.running {
-      border-left: 3px solid var(--link-blue);
-      background: linear-gradient(to right, rgba(0, 114, 245, 0.05), transparent);
-    }
-
-    :deep(.vercel-progress__header) {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-    }
-
-    :deep(.vercel-progress__title) {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 600;
-      font-size: 0.9375rem;
-      color: var(--gray-900);
-
-      .status-icon {
-        &.running {
-          color: var(--link-blue);
-          animation: spin 2s linear infinite;
-        }
-        &.paused {
-          color: #f59e0b;
-        }
-        &.error {
-          color: #ef4444;
-        }
-      }
-    }
-
-    :deep(.vercel-progress__value) {
-      font-size: 0.875rem;
-      color: var(--gray-500);
-      font-weight: 500;
-    }
-
-    :deep(.vercel-progress__bar) {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    :deep(.vercel-progress__inner) {
-      flex: 1;
-    }
-
-    :deep(.vercel-progress__percent) {
-      font-size: 0.875rem;
-      font-weight: 600;
-      color: var(--gray-600);
-      min-width: 40px;
-      text-align: right;
-    }
-
-    :deep(.vercel-progress__detail) {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 16px;
-    }
-
-    :deep(.el-progress-bar__outer) {
-      background-color: var(--gray-100);
-      border-radius: 9999px;
-    }
-
-    :deep(.el-progress-bar__inner) {
-      border-radius: 9999px;
-      transition: width 0.3s ease;
-    }
-
-    .file-progress-overview {
-      margin-top: 12px;
-      padding: 10px 12px;
-      background: var(--gray-50);
-      border-radius: 8px;
-      border: 1px solid var(--gray-100);
-
-      .overview-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        cursor: pointer;
-        user-select: none;
-
-        .overview-title {
-          font-size: 13px;
-          font-weight: 600;
-          color: var(--gray-700);
-        }
-
-        .overview-count {
-          font-size: 12px;
-          color: var(--gray-500);
-          flex: 1;
-          text-align: right;
-          margin-right: 8px;
-        }
-      }
-    }
-
-    .file-progress-list {
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--gray-100);
-    }
-
-    .file-progress-item {
-      margin-bottom: 8px;
-
-      &:last-child {
-        margin-bottom: 0;
-      }
-
-      .file-progress-meta {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 13px;
-        color: var(--gray-600);
-        margin-bottom: 4px;
-
-        .file-name {
-          max-width: 70%;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          font-weight: 500;
-        }
-
-        .file-size {
-          color: var(--gray-500);
-          font-size: 12px;
-          flex-shrink: 0;
-        }
-      }
-
-      .file-progress-bar {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-
-        :deep(.el-progress) {
-          flex: 1;
-        }
-
-        .file-percent {
-          font-size: 12px;
-          color: var(--gray-500);
-          min-width: 36px;
-          text-align: right;
-          font-weight: 500;
-        }
-      }
-    }
-  }
-
-  @keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-  }
-
-  // Form Section Styles
-  .form-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 20px;
-
-    @media (max-width: 640px) {
-      grid-template-columns: 1fr;
-    }
-
-    .el-form-item {
-      margin-bottom: 0;
-    }
-  }
-
-  // Form Row Layout
-  .form-row {
-    display: flex;
-    gap: 16px;
-    align-items: flex-start;
-
-    .el-form-item {
-      flex: 1;
-      margin-bottom: 0;
-    }
-
-    @media (max-width: 640px) {
-      flex-direction: column;
-      gap: 20px;
-    }
-  }
-
-  // Form Tip
-  .form-tip {
-    font-size: 0.75rem;
-    color: var(--gray-500);
-    margin-top: 4px;
-    line-height: 1.5;
-
-    &.inline-tip {
-      margin-left: 12px;
-      margin-top: 0;
-      display: inline-block;
-    }
-  }
-
-  .switch-with-tip {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  // Input with Button
-  .input-with-button {
-    .el-input-group__append {
-      padding: 0;
-      background: var(--gray-50);
-
-      .el-button {
-        border: none;
-        border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-        margin: 0;
-        height: 100%;
-        padding: 0 16px;
-        color: var(--gray-500);
-
-        &:hover {
-          color: var(--link-blue);
-          background: var(--gray-100);
-        }
-      }
-    }
-  }
-
-  // File Type Tree Section
-  .file-type-tree-section {
-    background: var(--gray-50);
-    border: 1px solid var(--gray-100);
-    border-radius: var(--radius-sm);
-    padding: 16px;
-    margin-top: 12px;
-
-    .compact-tree {
-      background: transparent;
-
-      .el-tree-node__content {
-        height: 32px;
-      }
-    }
-
-    .tree-node-label {
-      display: flex;
-      align-items: center;
-    }
-  }
-
-  // File Selector Modern
-  .file-selector-modern {
-    background: var(--gray-50);
-    border: 1px solid var(--gray-100);
-    border-radius: var(--radius-sm);
-    padding: 16px;
-
-    .selected-files-info {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-
-      .info-main {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-
-        .count {
-          color: var(--gray-600);
-          font-size: 0.875rem;
-
-          strong {
-            color: var(--link-blue);
-            font-weight: 600;
-          }
-        }
-      }
-
-      .info-actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-    }
-
-    .no-selection-modern {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      color: var(--gray-500);
-      font-size: 0.875rem;
-    }
-
-    .selected-files-tags {
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px dashed var(--gray-100);
-
-      .tags-container {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
-    }
-  }
-  
-  .file-type-filter-container {
-    border: 1px solid var(--gray-100);
-    border-radius: var(--radius-sm);
-    overflow: hidden;
-    
-    .filter-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 14px;
-      background-color: var(--gray-50);
-      border-bottom: 1px solid var(--gray-100);
-      
-      .status {
-        font-size: 13px;
-        color: var(--gray-600);
-      }
-      
-      .global-actions {
-        display: flex;
-        gap: 8px;
-      }
-    }
-    
-    .filter-body {
-      padding: 16px;
-      
-      .category-tabs {
-        margin-bottom: 16px;
-      }
-      
-      .category-content {
-        min-height: 100px;
-        background-color: var(--gray-50);
-        border-radius: var(--radius-sm);
-        padding: 16px;
-        
-        .el-checkbox-group {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-          gap: 8px;
-          margin-bottom: 12px;
-        }
-        
-        .category-actions {
-          padding-top: 12px;
-          border-top: 1px dashed var(--gray-100);
-          display: flex;
-          justify-content: flex-end;
-          gap: 8px;
-        }
-      }
-    }
-  }
-  
-  .cloud-dir-browser {
-    border: 1px solid var(--gray-100);
-    border-radius: var(--radius-sm);
-    
-    .dir-breadcrumb {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 14px;
-      background-color: var(--gray-50);
-      border-bottom: 1px solid var(--gray-100);
-    }
-    
-    .dir-list {
-      max-height: 300px;
-      overflow-y: auto;
-      min-height: 150px;
-      
-      .dir-item {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 14px;
-        border-bottom: 1px solid var(--gray-100);
-        cursor: pointer;
-        transition: background-color 0.2s;
-        user-select: none;
-        
-        &:hover { background-color: var(--gray-50); }
-        
-        &.selected {
-          background-color: rgba(0, 114, 245, 0.08);
-        }
-        
-        &:last-child {
-          border-bottom: none;
-        }
-        
-        .dir-name {
-          flex: 1;
-          color: var(--gray-900);
-        }
-      }
-    }
-    
-    .selected-path {
-      padding: 10px 14px;
-      background-color: var(--gray-50);
-      border-top: 1px solid var(--gray-100);
-      color: var(--gray-600);
-      font-size: 13px;
-      font-weight: 500;
-    }
-  }
-  
-  @keyframes rotate {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-  }
-  
-  .file-selector {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    
-    .selected-files-summary {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 14px;
-      background-color: var(--gray-50);
-      border-radius: var(--radius-sm);
-      
-      .count {
-        color: var(--gray-600);
-        font-weight: 500;
-      }
-    }
-    
-    .no-selection {
-      padding: 10px 14px;
-      background-color: var(--gray-50);
-      border-radius: var(--radius-sm);
-      color: var(--gray-500);
-    }
-    
-    .selected-files-list {
-      padding: 12px;
-      border: 1px solid var(--gray-100);
-      border-radius: var(--radius-sm);
-      background-color: var(--gray-50);
-      max-height: 200px;
-      overflow-y: auto;
-    }
-  }
-  
-  .resource-tree-dialog {
-    .resource-tree-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 16px;
-      gap: 12px;
-      flex-wrap: wrap;
-      
-      .toolbar-actions {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-    }
-    
-    .resource-tree-body {
-      height: 380px;
-      overflow: auto;
-      border: 1px solid var(--gray-100);
-      border-radius: var(--radius-sm);
-      padding: 12px;
-      background: var(--pure-white);
-    }
-    
-    .resource-tree-node {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      overflow: hidden;
-      
-      .node-icon {
-        font-size: 16px;
-        flex-shrink: 0;
-      }
-      
-      .node-name {
-        flex: 1;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--gray-900);
-      }
-      
-      .node-size {
-        color: var(--gray-500);
-        font-size: 12px;
-        min-width: 80px;
-        text-align: right;
-      }
-    }
-    
-    .resource-tree-stats {
-      margin-top: 12px;
-      font-size: 13px;
-      color: var(--gray-500);
-      text-align: right;
-    }
-  }
-
-  .file-selector-dialog {
-    .el-checkbox {
-      width: 100%;
-      margin: 0;
-      padding: 10px 14px;
-      border-bottom: 1px solid var(--gray-100);
-      
-      &:hover {
-        background-color: var(--gray-50);
-      }
-      
-      &:last-child {
-        border-bottom: none;
-      }
-    }
-  }
-
-  // Vercel Tabs
-  :deep(.vercel-tabs) {
-    .el-tabs__header {
-      margin-bottom: 24px;
-      border-bottom: 1px solid var(--gray-100);
-    }
-    
-    .el-tabs__nav-wrap::after {
-      display: none;
-    }
-    
-    .el-tabs__active-bar {
-      background-color: var(--gray-900);
-      height: 2px;
-    }
-    
-    .el-tabs__item {
-      font-weight: 500;
-      color: var(--gray-500);
-      padding: 0 20px;
-      height: 40px;
-      line-height: 40px;
-      
-      &:hover {
-        color: var(--gray-900);
-      }
-      
-      &.is-active {
-        color: var(--gray-900);
-      }
-    }
-    
-    .el-tabs__content {
-      padding: 0;
-    }
-  }
-  
-  .tab-content {
-    padding-right: 10px;
-  }
-  
-  .local-path-selector {
-    .section-title {
-      font-size: 14px;
-      font-weight: 500;
-      color: #303133;
-      margin-bottom: 12px;
-    }
-    
-    .common-paths {
-      padding: 16px;
-      background-color: #f5f7fa;
-      border-radius: 4px;
-      
-      .path-buttons {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-      }
-    }
-    
-    .path-templates {
-      padding: 16px;
-      background-color: #fafafa;
-      border-radius: 4px;
-      border: 1px solid #ebeef5;
-    }
-  }
-
-  /* Mobile Responsive */
-  @media (max-width: 768px) {
-    .hidden-xs-only {
-        display: none !important;
-    }
-    
-    .mobile-task-list {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-    }
-    
-    .mobile-task-card {
-        padding: 16px;
-        
-        .card-header-mobile {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 12px;
-            padding-bottom: 12px;
-            border-bottom: 1px solid var(--gray-100);
-            
-            .task-title {
-                font-weight: 600;
-                font-size: 1rem;
-                color: var(--gray-900);
-            }
-        }
-        
-        .card-content-mobile {
-            margin-bottom: 16px;
-            
-            .info-row {
-                display: flex;
-                margin-bottom: 10px;
-                font-size: 0.8125rem;
-                
-                .label {
-                    color: var(--gray-500);
-                    width: 50px;
-                    flex-shrink: 0;
-                }
-                
-                .value {
-                    color: var(--gray-600);
-                    word-break: break-all;
-                }
-            }
-        }
-        
-        .card-actions-mobile {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            justify-content: flex-end;
-            border-top: 1px solid var(--gray-100);
-            padding-top: 12px;
-        }
-    }
-  }
-  
-  @media (min-width: 769px) {
-      .hidden-sm-and-up {
-          display: none !important;
-      }
-  }
-}
-.size-limit-container {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  
-  .unit {
-    color: var(--gray-600);
-  }
-  
-  .separator {
-    color: var(--gray-100);
-    margin: 0 4px;
-  }
-  
-  .label {
-    color: var(--gray-500);
-    font-size: 13px;
-  }
-}
-
-.file-filter-tree-container {
-  border: 1px solid var(--gray-100);
-  border-radius: var(--radius-sm);
-  padding: 16px;
-  background: var(--pure-white);
-  
-  .filter-tip {
-    font-size: 13px;
-    color: var(--gray-600);
-    margin-bottom: 12px;
-  }
-  
-  .tree-wrapper {
-    max-height: 300px;
-    overflow-y: auto;
-    border: 1px solid var(--gray-100);
-    border-radius: var(--radius-sm);
-    padding: 12px;
-    background-color: var(--pure-white);
-  }
-}
-
-.custom-tree-node {
-  display: flex;
-  align-items: center;
-  font-size: 13px;
-  
-  .count {
-    margin-left: 4px;
-    color: var(--gray-500);
-    font-size: 12px;
-  }
-}
-
-.form-tip {
-  font-size: 0.75rem;
-  color: var(--gray-500);
-  margin-top: 4px;
-  line-height: 1.5;
-}
-
-// Form tip block - 按钮下方的描述文字
-.form-tip-block {
-  font-size: 0.75rem;
-  color: var(--gray-500);
-  margin-top: 10px;
-  line-height: 1.5;
-  padding: 8px 12px;
-  background: var(--gray-50);
-  border-radius: 6px;
-  border: 1px solid var(--gray-100);
-}
-
-// Form section title styling
-.form-section__title {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--gray-900);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 16px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-
-  &::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    background: var(--link-blue);
-    border-radius: 2px;
-  }
-}
-
-// Dialog footer
-:deep(.dialog-footer) {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-}
-
-// Vercel Tag (for progress details)
-:deep(.vercel-tag) {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  background-color: var(--gray-50);
-  border: 1px solid var(--gray-100);
-  border-radius: var(--radius-sm);
-  font-size: 0.75rem;
-  color: var(--gray-600);
-  font-weight: 500;
-}
-
-// Text utilities
-:deep(.vercel-text-secondary) {
-  color: var(--gray-500);
-}
-
-// 同步预览对话框样式
-.preview-content {
-  .preview-stats {
-    margin-bottom: 24px;
-    
-    .stat-card {
-      text-align: center;
-      padding: 16px;
-      background: var(--gray-50);
-      border-radius: var(--radius-md);
-      border: 1px solid var(--gray-100);
-      
-      .stat-value {
-        font-size: 1.75rem;
-        font-weight: 700;
-        margin-bottom: 4px;
-        
-        &.upload { color: var(--color-success); }
-        &.download { color: var(--link-blue); }
-        &.delete { color: var(--color-error); }
-        &.skip { color: var(--gray-500); }
-      }
-      
-      .stat-label {
-        font-size: 0.875rem;
-        color: var(--gray-600);
-        font-weight: 500;
-      }
-      
-      .stat-size {
-        font-size: 0.75rem;
-        color: var(--gray-500);
-        margin-top: 4px;
-      }
-    }
-  }
-  
-  .preview-tabs {
-    :deep(.el-tabs__header) {
-      margin-bottom: 16px;
-    }
-  }
-}
-
-// 任务黑名单对话框样式
-.task-blacklist-header {
-  margin-bottom: 16px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-// Custom selector styles (for scoped styles)
-.custom-selector-group {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  
-  .selector-item {
-    padding: var(--space-2) var(--space-4);
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--gray-100);
-    cursor: pointer;
-    transition: all var(--transition-fast);
-    font-size: 0.875rem;
-    color: var(--gray-600);
-    background: var(--pure-white);
-    
-    &:hover {
-      border-color: var(--link-blue);
-      color: var(--link-blue);
-      background: var(--gray-50);
-    }
-    
-    &.active {
-      background: var(--gray-900);
-      color: var(--pure-white);
-      border-color: var(--gray-900);
-      font-weight: 500;
-    }
-  }
-}
-
-// 模板管理样式
-.template-manager {
-  .template-header {
-    margin-bottom: 16px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-}
-
-// 从模板创建样式
-.create-from-template {
-  .template-variables {
-    margin-top: 20px;
-    padding-top: 20px;
-    border-top: 1px solid var(--gray-100);
-    
-    h4 {
-      margin: 0 0 16px 0;
-      font-size: 0.875rem;
-      color: var(--gray-700);
-    }
-  }
-}
-
-// 导入配置样式
-.import-config {
-  :deep(.el-upload) {
-    width: 100%;
-    
-    .el-upload-dragger {
-      width: 100%;
-      height: 180px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: var(--gray-50);
-      border: 2px dashed var(--gray-200);
-      border-radius: var(--radius-md);
-      transition: all var(--transition-fast);
-      
-      &:hover {
-        border-color: var(--link-blue);
-        background: var(--gray-100);
-      }
-      
-      .el-icon {
-        font-size: 48px;
-        color: var(--gray-400);
-        margin-bottom: 16px;
-      }
-      
-      .el-upload__text {
-        color: var(--gray-600);
-        font-size: 0.875rem;
-      }
-      
-      .el-upload__tip {
-        color: var(--gray-500);
-        font-size: 0.75rem;
-        margin-top: 8px;
-      }
-    }
-  }
-}
-
-// 下拉菜单按钮样式
-.page-actions {
-  .el-dropdown {
-    vertical-align: middle;
-  }
-}
-
-</style>

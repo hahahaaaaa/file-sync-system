@@ -49,6 +49,9 @@ public class DuplicateFile {
     private boolean recommended;
     
     private boolean selected;
+
+    /** 文件命中黑名单时仍保留在重复组中，供前端默认选择整组。 */
+    private boolean blacklisted;
     
     @Enumerated(EnumType.STRING)
     private FileAction action;

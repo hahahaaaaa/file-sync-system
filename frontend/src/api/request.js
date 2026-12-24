@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
+import { toast } from '@/utils/toast'
 import { getApiBaseUrl, isDesktopBackendConfigured, isDesktopClient } from '@/utils/desktopRuntime'
 
 const request = axios.create({
@@ -53,7 +53,7 @@ request.interceptors.response.use(
   },
   error => {
     console.error('响应错误:', error)
-    ElMessage.error(error.response?.data?.message || '请求失败')
+    toast.error(error.response?.data?.message || '请求失败')
     return Promise.reject(error)
   }
 )

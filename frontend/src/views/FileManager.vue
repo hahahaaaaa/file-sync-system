@@ -1,185 +1,182 @@
 <template>
-  <div class="file-manager-vercel fade-in">
-    <!-- Vercel Style Toolbar -->
-    <div class="toolbar-vercel vercel-card">
-      <div class="toolbar-left">
-        <div class="view-mode-switcher">
-          <div class="mode-toggle-group">
-            <button 
-              class="mode-toggle-btn" 
-              :class="{ active: !dualPane }"
-              @click="dualPane = false"
-            >
-              <LucideIcon name="FileText" size="16" />
-              <span>单栏</span>
-            </button>
-            <button 
-              class="mode-toggle-btn" 
-              :class="{ active: dualPane }"
-              @click="dualPane = true"
-            >
-              <LucideIcon name="LayoutGrid" size="16" />
-              <span>双栏</span>
-            </button>
-          </div>
+  <div class="h-[calc(100dvh-5.5rem)] max-md:min-h-[32rem] md:h-[calc(100vh-120px)] flex flex-col gap-3 md:gap-4 max-w-[1600px] mx-auto md:p-4">
+    <!-- Toolbar -->
+    <div class="g-card px-4 py-3 flex items-center justify-between flex-wrap gap-3 shrink-0">
+      <div class="flex items-center gap-4 flex-1 min-w-[200px] max-md:w-full max-md:flex-wrap">
+        <div class="flex bg-gray-50 rounded-md p-1 gap-1 shadow-border-light">
+          <button
+            type="button"
+            class="flex items-center gap-2 px-3 py-1.5 rounded-sm text-[13px] font-medium transition-colors whitespace-nowrap"
+            :class="!dualPane ? 'bg-gray-900 text-white shadow-subtle' : 'text-gray-500 hover:bg-white hover:text-gray-900'"
+            @click="dualPane = false"
+          >
+            <LucideIcon name="FileText" :size="16" />
+            <span>单栏</span>
+          </button>
+          <button
+            type="button"
+            class="flex items-center gap-2 px-3 py-1.5 rounded-sm text-[13px] font-medium transition-colors whitespace-nowrap"
+            :class="dualPane ? 'bg-gray-900 text-white shadow-subtle' : 'text-gray-500 hover:bg-white hover:text-gray-900'"
+            @click="dualPane = true"
+          >
+            <LucideIcon name="LayoutGrid" :size="16" />
+            <span>双栏</span>
+          </button>
         </div>
-        
-        <div v-if="!dualPane" class="mode-selector">
-          <el-radio-group v-model="singlePaneMode" size="default">
-            <el-radio-button value="local">
-              <LucideIcon name="Server" size="14" />
-              <span class="hidden-xs-only">本地</span>
-            </el-radio-button>
-            <el-radio-button value="cloud">
-              <LucideIcon name="Cloud" size="14" />
-              <span class="hidden-xs-only">云端</span>
-            </el-radio-button>
-          </el-radio-group>
+
+        <div v-if="!dualPane" class="flex bg-gray-50 rounded-md p-1 gap-1 shadow-border-light">
+          <button
+            type="button"
+            class="flex items-center gap-2 px-3 py-1.5 rounded-sm text-[13px] font-medium transition-colors whitespace-nowrap"
+            :class="singlePaneMode === 'local' ? 'bg-gray-900 text-white shadow-subtle' : 'text-gray-500 hover:bg-white hover:text-gray-900'"
+            aria-label="本地"
+            @click="singlePaneMode = 'local'"
+          >
+            <LucideIcon name="Server" :size="14" />
+            <span class="hidden md:inline">本地</span>
+          </button>
+          <button
+            type="button"
+            class="flex items-center gap-2 px-3 py-1.5 rounded-sm text-[13px] font-medium transition-colors whitespace-nowrap"
+            :class="singlePaneMode === 'cloud' ? 'bg-gray-900 text-white shadow-subtle' : 'text-gray-500 hover:bg-white hover:text-gray-900'"
+            aria-label="云端"
+            @click="singlePaneMode = 'cloud'"
+          >
+            <LucideIcon name="Cloud" :size="14" />
+            <span class="hidden md:inline">云端</span>
+          </button>
         </div>
       </div>
-      
-      <div class="toolbar-right" v-if="dualPane || singlePaneMode === 'cloud'">
-        <div class="storage-selector">
-          <el-select 
-            v-model="storageType" 
-            placeholder="存储类型" 
-            size="default"
-            @change="onStorageTypeChange"
-            class="storage-type-select"
-          >
-            <el-option label="115网盘" value="115" />
-            <el-option label="百度网盘" value="baidu" />
-            <el-option label="对象存储" value="oss" />
-          </el-select>
 
-          <el-select 
-            v-model="selectedAccount" 
-            placeholder="选择账号" 
-            size="default"
-            @change="onAccountChange"
-            class="account-selector"
-            :loading="loadingAccounts"
-          >
-            <template #prefix>
-              <LucideIcon name="User" size="16" />
-            </template>
-            <el-option 
-              v-for="acc in currentAccounts" 
-              :key="acc.id || acc.accountId" 
-              :label="acc.name || acc.accountId" 
-              :value="acc.id || acc.accountId"
-            >
-              <div class="account-option">
-                <span class="account-name">{{ acc.name || acc.accountId }}</span>
-                <div class="account-tags">
-                  <span v-if="acc.provider" class="vercel-tag vercel-tag-info">{{ acc.provider }}</span>
-                  <span v-if="acc.active" class="vercel-tag vercel-tag-success">默认</span>
-                </div>
-              </div>
-            </el-option>
-          </el-select>
-          <div v-if="currentAccount && currentAccount.active" class="account-status-badge">
-            <span class="vercel-tag vercel-tag-success">默认</span>
-          </div>
+      <div v-if="dualPane || singlePaneMode === 'cloud'" class="flex items-center gap-3 flex-wrap max-md:w-full">
+        <div class="w-[120px] max-md:flex-1 max-md:min-w-[120px]">
+          <GSelect
+            v-model="storageType"
+            placeholder="存储类型"
+            :options="[
+              { label: '115网盘', value: '115' },
+              { label: '百度网盘', value: 'baidu' },
+              { label: '对象存储', value: 'oss' }
+            ]"
+            @change="onStorageTypeChange"
+          />
         </div>
+        <div class="w-[220px] max-md:flex-1 max-md:min-w-[120px]">
+          <GSelect
+            v-model="selectedAccount"
+            placeholder="选择账号"
+            :options="currentAccounts.map(acc => ({ label: (acc.name || acc.accountId) + (acc.active ? '（默认）' : ''), value: acc.id || acc.accountId }))"
+            @change="onAccountChange"
+          />
+        </div>
+        <GTag v-if="currentAccount && currentAccount.active" type="success">默认</GTag>
       </div>
     </div>
 
     <!-- File Panes Container -->
-    <div class="panes-container" :class="{ 'dual-pane': dualPane, 'single-pane': !dualPane }">
+    <div class="flex-1 min-h-0 grid grid-cols-1 auto-rows-fr gap-4 overflow-hidden" :class="{ 'lg:grid-cols-2': dualPane }">
       <!-- Local File Pane -->
-      <div 
-        class="file-pane vercel-card" 
+      <div
+        class="g-card flex flex-col overflow-hidden relative min-h-0"
         v-if="dualPane || singlePaneMode === 'local'"
-        :class="{ 'pane-left': dualPane }"
       >
-        <div class="pane-header-vercel">
-          <div class="header-icon local-icon">
-            <LucideIcon name="Server" size="20" />
+        <div class="px-4 py-3 bg-gray-50 shadow-[0_1px_0_0_rgba(0,0,0,0.08)] flex items-center gap-3 shrink-0">
+          <div class="w-9 h-9 max-md:w-8 max-md:h-8 rounded-md bg-gradient-to-br from-gray-900 to-gray-600 flex items-center justify-center text-white shrink-0">
+            <LucideIcon name="Server" :size="20" />
           </div>
-          <div class="header-text">
-            <h3>本地文件</h3>
-            <span class="header-subtitle">Local Files</span>
+          <div class="flex-1">
+            <h3 class="text-[15px] max-md:text-sm font-semibold text-gray-900 tracking-tight16 m-0">本地文件</h3>
+            <span class="text-[11px] text-gray-500 uppercase tracking-wider font-medium">Local Files</span>
           </div>
-          <div class="header-badge">
-            <LucideIcon name="HardDrive" size="16" />
+          <div class="w-7 h-7 bg-white rounded-sm flex items-center justify-center text-gray-500 shadow-border">
+            <LucideIcon name="HardDrive" :size="16" />
           </div>
         </div>
-        
-        <FileBrowser 
+
+        <FileBrowser
           ref="localBrowser"
-          mode="local" 
+          mode="local"
           :clipboard="clipboard"
           @clipboard-copy="onClipboardCopy"
           @clipboard-cut="onClipboardCut"
           @paste-files="onPaste"
           @drag-drop="onDragDrop"
-          class="browser-content"
+          class="flex-1 overflow-hidden min-h-0"
         />
       </div>
 
       <!-- Cloud File Pane -->
-      <div 
-        class="file-pane vercel-card" 
+      <div
+        class="g-card flex flex-col overflow-hidden relative min-h-0"
         v-if="dualPane || singlePaneMode === 'cloud'"
-        :class="{ 'pane-right': dualPane }"
       >
-        <div class="pane-header-vercel">
-          <div class="header-icon cloud-icon">
-            <LucideIcon name="Cloud" size="20" />
+        <div class="px-4 py-3 bg-gray-50 shadow-[0_1px_0_0_rgba(0,0,0,0.08)] flex items-center gap-3 shrink-0">
+          <div class="w-9 h-9 max-md:w-8 max-md:h-8 rounded-md bg-gradient-to-br from-gray-900 to-gray-700 flex items-center justify-center text-white shrink-0">
+            <LucideIcon name="Cloud" :size="20" />
           </div>
-          <div class="header-text">
-            <h3>云端文件</h3>
-            <span class="header-subtitle">Cloud Storage</span>
+          <div class="flex-1">
+            <h3 class="text-[15px] max-md:text-sm font-semibold text-gray-900 tracking-tight16 m-0">云端文件</h3>
+            <span class="text-[11px] text-gray-500 uppercase tracking-wider font-medium">Cloud Storage</span>
           </div>
-          <div class="header-badge">
-            <LucideIcon name="Link" size="16" />
+          <div class="w-7 h-7 bg-white rounded-sm flex items-center justify-center text-gray-500 shadow-border">
+            <LucideIcon name="Link" :size="16" />
           </div>
         </div>
-        
-        <FileBrowser 
+
+        <FileBrowser
           ref="cloudBrowser"
-          mode="cloud" 
+          mode="cloud"
           :custom-api="provideCloudApi()"
           :clipboard="clipboard"
           @clipboard-copy="onClipboardCopy"
           @clipboard-cut="onClipboardCut"
           @paste-files="onPaste"
           @drag-drop="onDragDrop"
-          class="browser-content"
+          class="flex-1 overflow-hidden min-h-0"
         />
       </div>
     </div>
 
     <!-- Clipboard Status Bar -->
     <transition name="slide-up">
-      <div v-if="clipboard.files.length > 0" class="clipboard-status vercel-card">
-        <div class="status-icon" :class="clipboard.op">
-          <LucideIcon v-if="clipboard.op === 'copy'" name="Copy" size="18" />
-          <LucideIcon v-else name="Scissors" size="18" />
+      <div
+        v-if="clipboard.files.length > 0"
+        class="g-card fixed z-[1000] left-4 right-4 bottom-4 max-md:bottom-[calc(16px+env(safe-area-inset-bottom))] sm:left-auto sm:right-6 min-[769px]:bottom-6 sm:min-w-[300px] px-4 py-3 flex items-center gap-3"
+      >
+        <div
+          class="w-9 h-9 rounded-md flex items-center justify-center text-white shrink-0"
+          :class="clipboard.op === 'copy' ? 'bg-gray-900' : 'bg-warning'"
+        >
+          <LucideIcon v-if="clipboard.op === 'copy'" name="Copy" :size="18" />
+          <LucideIcon v-else name="Scissors" :size="18" />
         </div>
-        <div class="status-text">
-          <span class="status-label">{{ clipboard.op === 'copy' ? '已复制' : '已剪切' }}</span>
-          <span class="status-count">{{ clipboard.files.length }} 个文件</span>
+        <div class="flex-1">
+          <span class="block font-semibold text-[13px] text-gray-900 mb-0.5">{{ clipboard.op === 'copy' ? '已复制' : '已剪切' }}</span>
+          <span class="block text-xs text-gray-500">{{ clipboard.files.length }} 个文件</span>
         </div>
-        <div class="status-actions">
-          <button 
-            class="vercel-btn vercel-btn-secondary"
-            @click="showClipboardPreview"
-          >
-            <LucideIcon name="Eye" size="14" />
-            预览
-          </button>
-          <button 
-            class="vercel-btn vercel-btn-secondary"
-            @click="clearClipboard"
-          >
-            <LucideIcon name="X" size="14" />
-            清除
-          </button>
+        <div class="flex gap-2">
+          <GButton size="small" icon="Eye" @click="showClipboardPreview">预览</GButton>
+          <GButton size="small" icon="X" @click="clearClipboard">清除</GButton>
         </div>
       </div>
     </transition>
+
+    <!-- 剪贴板文件列表预览 -->
+    <GDialog v-model="clipboardPreviewVisible" title="剪贴板文件列表" width="480px">
+      <div class="max-h-[400px] overflow-y-auto -mx-1">
+        <div
+          v-for="(f, i) in clipboard.files"
+          :key="i"
+          class="flex items-center gap-2 px-1 py-2 shadow-[0_1px_0_0_rgba(0,0,0,0.05)]"
+        >
+          <LucideIcon name="FileText" :size="14" class="text-gray-400 shrink-0" />
+          <span class="text-sm text-gray-600 break-all">{{ f.name }}</span>
+        </div>
+      </div>
+      <template #footer>
+        <GButton type="primary" @click="clipboardPreviewVisible = false">确定</GButton>
+      </template>
+    </GDialog>
   </div>
 </template>
 
@@ -187,13 +184,16 @@
 import { ref, onMounted, nextTick, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import LucideIcon from '@/components/LucideIcon'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from '@/utils/toast'
+import { confirmDialog } from '@/utils/confirm'
+import { GButton, GDialog, GSelect, GTag } from '@/components/ui'
 import FileBrowser from '@/components/FileBrowser.vue'
 import { fileApi } from '@/api/files'
 import { authApi } from '@/api/auth'
 import { cloudAccountsApi } from '@/api/cloudAccounts'
 import { objectStorageApi } from '@/api/objectStorage'
 import { baiduPanFileApi } from '@/api/baiduPan'
+import { usePageRefresh } from '@/composables/usePageRefresh'
 
 const router = useRouter()
 
@@ -244,7 +244,7 @@ const provideCloudApi = () => {
         if (prefix === '0' || prefix === 'root') prefix = ''
         // Ensure prefix ends with / if not empty
         if (prefix && !prefix.endsWith('/')) prefix += '/'
-        
+
         const res = await objectStorageApi.list(selectedAccount.value, prefix, '/')
         // Transform response to match fileApi format
         // ObjectStorage returns: { objects: [...], nextMarker, truncated }
@@ -269,7 +269,7 @@ const provideCloudApi = () => {
         let prefix = data.parent_cid
         if (prefix === '0' || prefix === 'root') prefix = ''
         if (prefix && !prefix.endsWith('/')) prefix += '/'
-        
+
         const destKey = prefix + data.file_name
         await objectStorageApi.rename(selectedAccount.value, data.file_id, destKey)
       },
@@ -318,7 +318,7 @@ const provideCloudApi = () => {
   }
 }
 
-const onStorageTypeChange = () => {
+const onStorageTypeChange = async () => {
   selectedAccount.value = ''
   if (storageType.value === '115') {
     currentAccounts.value = accounts115.value
@@ -336,11 +336,10 @@ const onStorageTypeChange = () => {
       selectedAccount.value = currentAccounts.value[0].id
     }
   }
-  nextTick(() => {
-      if (cloudBrowser.value) {
-          cloudBrowser.value.loadFiles('0')
-      }
-  })
+  await nextTick()
+  if (cloudBrowser.value?.resetToRoot) {
+    await cloudBrowser.value.resetToRoot()
+  }
 }
 
 const loadAccounts = async () => {
@@ -352,11 +351,11 @@ const loadAccounts = async () => {
 
     const resBaidu = await authApi.getAccounts('BAIDU_PAN')
     accountsBaidu.value = resBaidu.data || []
-    
+
     // Load OSS accounts
     const resOss = await cloudAccountsApi.list(null, true) // enabled only
     accountsOss.value = resOss.data || []
-    
+
     // Init
     onStorageTypeChange()
   } catch (e) {
@@ -370,78 +369,73 @@ const onAccountChange = async (val) => {
   if (storageType.value === '115') {
     try {
       await authApi.setActiveAccount(val, 'CLOUD115')
-      if (cloudBrowser.value && cloudBrowser.value.refreshCloud) cloudBrowser.value.refreshCloud(true)
+      if (cloudBrowser.value?.resetToRoot) await cloudBrowser.value.resetToRoot()
+      else if (cloudBrowser.value && cloudBrowser.value.refreshCloud) cloudBrowser.value.refreshCloud(true)
       else if (cloudBrowser.value) cloudBrowser.value.refresh()
-      ElMessage.success('已切换账号')
+      toast.success('已切换账号')
     } catch (e) {
-      ElMessage.error('切换账号失败')
+      toast.error('切换账号失败')
     }
   } else if (storageType.value === 'baidu') {
     try {
       await authApi.setActiveAccount(val, 'BAIDU_PAN')
-      if (cloudBrowser.value && cloudBrowser.value.refreshCloud) cloudBrowser.value.refreshCloud(true)
+      if (cloudBrowser.value?.resetToRoot) await cloudBrowser.value.resetToRoot()
+      else if (cloudBrowser.value && cloudBrowser.value.refreshCloud) cloudBrowser.value.refreshCloud(true)
       else if (cloudBrowser.value) cloudBrowser.value.refresh()
-      ElMessage.success('已切换账号')
+      toast.success('已切换账号')
     } catch (e) {
-      ElMessage.error('切换账号失败')
+      toast.error('切换账号失败')
     }
   } else {
     // For OSS, just refresh browser, the ID is used in API calls
-    if (cloudBrowser.value && cloudBrowser.value.refreshCloud) cloudBrowser.value.refreshCloud(true)
+    if (cloudBrowser.value?.resetToRoot) await cloudBrowser.value.resetToRoot()
+    else if (cloudBrowser.value && cloudBrowser.value.refreshCloud) cloudBrowser.value.refreshCloud(true)
     else if (cloudBrowser.value) cloudBrowser.value.refresh()
-    ElMessage.success('已切换存储桶')
+    toast.success('已切换存储桶')
   }
 }
 
 const onClipboardCopy = (files, mode) => {
   clipboard.value = { op: 'copy', files, sourceMode: mode }
-  ElMessage({
-    message: `已复制 ${files.length} 个文件到剪贴板`,
-    type: 'success',
-    icon: CopyDocument
-  })
+  toast.success(`已复制 ${files.length} 个文件到剪贴板`)
 }
 
 const onClipboardCut = (files, mode) => {
   clipboard.value = { op: 'cut', files, sourceMode: mode }
-  ElMessage({
-    message: `已剪切 ${files.length} 个文件`,
-    type: 'warning',
-    icon: Scissor
-  })
+  toast.warning(`已剪切 ${files.length} 个文件`)
 }
 
 const onPaste = async (targetPath, targetMode) => {
   if (!clipboard.value.files.length) return
-  
+
   const { op, files, sourceMode } = clipboard.value
-  
+
   if (sourceMode !== targetMode) {
-    ElMessage.warning('暂不支持跨端粘贴，请使用同步任务功能')
+    toast.warning('暂不支持跨端粘贴，请使用同步任务功能')
     return
   }
-  
+
   try {
     const api = targetMode === 'local' ? fileApi.local : provideCloudApi()
     const ids = files.map(f => f.id).join(',')
-    
+
     if (op === 'copy') {
-      await api.copy({ 
+      await api.copy({
         [targetMode === 'local' ? 'paths' : 'file_ids']: targetMode === 'local' ? files.map(f => f.path) : ids,
         [targetMode === 'local' ? 'targetDir' : 'pid']: targetPath,
         files
       })
-      ElMessage.success('复制成功')
+      toast.success('复制成功')
     } else {
-      await api.move({ 
+      await api.move({
         [targetMode === 'local' ? 'paths' : 'file_ids']: targetMode === 'local' ? files.map(f => f.path) : ids,
         [targetMode === 'local' ? 'targetDir' : 'to_cid']: targetPath,
         files
       })
-      ElMessage.success('移动成功')
+      toast.success('移动成功')
       clipboard.value = { op: '', files: [], sourceMode: '' }
     }
-    
+
     // Refresh browsers
     if (targetMode === 'local') {
       if (localBrowser.value) localBrowser.value.refresh()
@@ -449,7 +443,7 @@ const onPaste = async (targetPath, targetMode) => {
       if (cloudBrowser.value && cloudBrowser.value.refreshCloud) cloudBrowser.value.refreshCloud(true)
       else if (cloudBrowser.value) cloudBrowser.value.refresh()
     }
-    
+
     if (op === 'cut') {
       if (sourceMode === 'local') {
         if (localBrowser.value) localBrowser.value.refresh()
@@ -458,46 +452,46 @@ const onPaste = async (targetPath, targetMode) => {
         else if (cloudBrowser.value) cloudBrowser.value.refresh()
       }
     }
-    
+
   } catch (e) {
-    ElMessage.error('操作失败: ' + (e.message || '未知错误'))
+    toast.error('操作失败: ' + (e.message || '未知错误'))
   }
 }
 
 const onDragDrop = async (payload, target) => {
   const { files, sourceMode } = payload
   const { targetMode, targetId, targetPath } = target
-  
+
   if (sourceMode !== targetMode) {
-    ElMessage.warning('暂不支持跨端拖拽，请使用同步任务功能')
+    toast.warning('暂不支持跨端拖拽，请使用同步任务功能')
     return
   }
-  
+
   try {
-    await ElMessageBox.confirm(
-      `确定移动 ${files.length} 个文件到目标位置吗?`, 
-      '确认移动', 
+    await confirmDialog(
+      `确定移动 ${files.length} 个文件到目标位置吗?`,
+      '确认移动',
       {
         confirmButtonText: '移动',
         cancelButtonText: '取消',
         type: 'info'
       }
     )
-    
+
     const api = targetMode === 'local' ? fileApi.local : provideCloudApi()
     const ids = files.map(f => f.id).join(',')
-    
+
     // For Baidu Pan, we must use the path as to_cid because its backend move API works on paths
     const destId = (targetMode === 'cloud' && storageType.value === 'baidu') ? (targetPath || targetId) : targetId
-    
-    await api.move({ 
+
+    await api.move({
       [targetMode === 'local' ? 'paths' : 'file_ids']: targetMode === 'local' ? files.map(f => f.path) : ids,
       [targetMode === 'local' ? 'targetDir' : 'to_cid']: destId,
       files
     })
-    
-    ElMessage.success('移动成功')
-    
+
+    toast.success('移动成功')
+
     // Refresh both panes
     if (targetMode === 'local') {
       if (localBrowser.value) localBrowser.value.refresh()
@@ -508,7 +502,7 @@ const onDragDrop = async (payload, target) => {
         cloudBrowser.value.refresh()
       }
     }
-    
+
     if (sourceMode === 'local') {
       if (localBrowser.value) localBrowser.value.refresh()
     } else {
@@ -518,427 +512,47 @@ const onDragDrop = async (payload, target) => {
         cloudBrowser.value.refresh()
       }
     }
-    
+
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error('移动失败')
+    if (e !== 'cancel') toast.error('移动失败')
   }
 }
 
+const clipboardPreviewVisible = ref(false)
+
 const showClipboardPreview = () => {
-  const filesList = clipboard.value.files
-    .map(f => `<div style="padding: 8px; border-bottom: 1px solid var(--gray-100); display: flex; align-items: center;">
-      <span style="margin-right: 8px;">📄</span>
-      <span style="word-break: break-all;">${f.name}</span>
-    </div>`)
-    .join('')
-    
-  ElMessageBox.alert(
-    `<div style="max-height: 400px; overflow-y: auto; text-align: left;">${filesList}</div>`, 
-    '剪贴板文件列表', 
-    {
-      confirmButtonText: '确定',
-      dangerouslyUseHTMLString: true,
-      customClass: 'clipboard-preview-box'
-    }
-  )
+  clipboardPreviewVisible.value = true
 }
 
 const clearClipboard = () => {
   clipboard.value = { op: '', files: [], sourceMode: '' }
-  ElMessage.info('已清除剪贴板')
+  toast.info('已清除剪贴板')
 }
 
 // Removed original onAccountChange and loadAccounts to avoid duplicates
 // as they are replaced by new implementations above
 // Keeping onMounted
+// 顶栏刷新：账户列表 + 当前左右两侧目录（沿用 FileBrowser 暴露的 refresh）
+usePageRefresh(() => Promise.all([
+  loadAccounts(),
+  localBrowser.value?.refresh?.(),
+  cloudBrowser.value?.refresh?.()
+]))
+
 onMounted(() => {
   loadAccounts()
 })
 </script>
 
-<style lang="scss" scoped>
-.file-manager-vercel {
-  height: calc(100vh - 120px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  max-width: 1600px;
-  margin: 0 auto;
-  padding: var(--space-4);
-  
-  // Toolbar - Vercel Style
-  .toolbar-vercel {
-    padding: var(--space-3) var(--space-4);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    min-height: auto;
-    
-    .toolbar-left {
-      display: flex;
-      align-items: center;
-      gap: var(--space-4);
-      flex: 1;
-      min-width: 200px;
-      
-      .view-mode-switcher {
-        .mode-toggle-group {
-          display: flex;
-          background: var(--gray-50);
-          border-radius: var(--radius-md);
-          padding: 4px;
-          gap: 4px;
-          box-shadow: var(--shadow-border);
-          
-          .mode-toggle-btn {
-            display: flex;
-            align-items: center;
-            gap: var(--space-2);
-            padding: var(--space-2) var(--space-3);
-            background: transparent;
-            border: none;
-            border-radius: var(--radius-sm);
-            font-size: 0.8125rem;
-            font-weight: 500;
-            color: var(--gray-500);
-            cursor: pointer;
-            transition: all var(--transition-fast);
-            white-space: nowrap;
-            
-            &:hover {
-              background: var(--pure-white);
-              color: var(--gray-900);
-            }
-            
-            &.active {
-              background: var(--gray-900);
-              color: var(--pure-white);
-              box-shadow: var(--shadow-subtle);
-            }
-          }
-        }
-      }
-      
-      .mode-selector {
-        :deep(.el-radio-group) {
-          background: var(--gray-50);
-          border-radius: var(--radius-md);
-          padding: 4px;
-          
-          .el-radio-button {
-            .el-radio-button__inner {
-              border: none;
-              background: transparent;
-              border-radius: var(--radius-sm);
-              padding: var(--space-2) var(--space-3);
-              display: flex;
-              align-items: center;
-              gap: var(--space-2);
-              font-weight: 500;
-              font-size: 0.8125rem;
-              transition: all var(--transition-fast);
-              color: var(--gray-500);
-              
-              &:hover {
-                background: var(--pure-white);
-                color: var(--gray-900);
-              }
-            }
-            
-            &.is-active .el-radio-button__inner {
-              background: var(--gray-900);
-              color: var(--pure-white);
-              box-shadow: var(--shadow-subtle);
-            }
-          }
-        }
-      }
-    }
-    
-    .toolbar-right {
-      .storage-selector {
-        display: flex;
-        align-items: center;
-        gap: var(--space-3);
-        flex-wrap: nowrap;
-        
-        .storage-type-select {
-          width: 120px;
-        }
-        
-        .account-selector {
-          min-width: 180px;
-          max-width: 260px;
-        }
-        
-        .account-status-badge {
-          display: flex;
-          align-items: center;
-        }
-      }
-    }
-  }
-  
-  // File Panes Container
-  .panes-container {
-    flex: 1;
-    display: grid;
-    gap: var(--space-4);
-    grid-template-columns: 1fr;
-    overflow: hidden;
-    
-    &.dual-pane {
-      grid-template-columns: 1fr 1fr;
-    }
-    
-    .file-pane {
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      position: relative;
-      
-      .pane-header-vercel {
-        padding: var(--space-3) var(--space-4);
-        border-bottom: var(--shadow-border);
-        display: flex;
-        align-items: center;
-        gap: var(--space-3);
-        background: var(--gray-50);
-        flex-shrink: 0;
-        
-        .header-icon {
-          width: 36px;
-          height: 36px;
-          border-radius: var(--radius-md);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: white;
-          flex-shrink: 0;
-          
-          &.local-icon {
-            background: linear-gradient(135deg, var(--gray-900), var(--gray-600));
-          }
-          
-          &.cloud-icon {
-            background: linear-gradient(135deg, var(--gray-900), var(--gray-700));
-          }
-        }
-        
-        .header-text {
-          flex: 1;
-          
-          h3 {
-            font-size: 0.9375rem;
-            font-weight: 600;
-            margin: 0 0 2px 0;
-            color: var(--gray-900);
-            letter-spacing: -0.2px;
-          }
-          
-          .header-subtitle {
-            font-size: 0.6875rem;
-            color: var(--gray-500);
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            font-weight: 500;
-          }
-        }
-        
-        .header-badge {
-          width: 28px;
-          height: 28px;
-          background: var(--pure-white);
-          border-radius: var(--radius-sm);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: var(--gray-500);
-          box-shadow: var(--shadow-border);
-        }
-      }
-      
-      .browser-content {
-        flex: 1;
-        overflow: hidden;
-      }
-    }
-  }
-  
-  // Clipboard Status Bar
-  .clipboard-status {
-    position: fixed;
-    bottom: var(--space-6);
-    right: var(--space-6);
-    padding: var(--space-3) var(--space-4);
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 300px;
-    z-index: 1000;
-    
-    .status-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: var(--radius-md);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: white;
-      flex-shrink: 0;
-      
-      &.copy {
-        background: var(--gray-900);
-      }
-      
-      &.cut {
-        background: var(--color-warning);
-      }
-    }
-    
-    .status-text {
-      flex: 1;
-      
-      .status-label {
-        display: block;
-        font-weight: 600;
-        font-size: 0.8125rem;
-        color: var(--gray-900);
-        margin-bottom: 2px;
-      }
-      
-      .status-count {
-        display: block;
-        font-size: 0.75rem;
-        color: var(--gray-500);
-      }
-    }
-    
-    .status-actions {
-      display: flex;
-      gap: var(--space-2);
-      
-      .vercel-btn {
-        height: 32px;
-        padding: var(--space-1) var(--space-3);
-        font-size: 0.8125rem;
-      }
-    }
-  }
-}
-
-// Account Option Styling
-.account-option {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  gap: var(--space-2);
-  
-  .account-name {
-    font-weight: 500;
-    font-size: 0.8125rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    flex: 1;
-    color: var(--gray-900);
-  }
-  
-  .account-tags {
-    display: flex;
-    gap: 4px;
-    align-items: center;
-    flex-shrink: 0;
-  }
-}
-
-// Transitions
+<style scoped>
 .slide-up-enter-active,
 .slide-up-leave-active {
-  transition: all var(--transition-base);
+  transition: all 0.2s ease;
 }
 
-.slide-up-enter-from {
-  opacity: 0;
-  transform: translateY(20px);
-}
-
+.slide-up-enter-from,
 .slide-up-leave-to {
   opacity: 0;
   transform: translateY(20px);
-}
-
-// Responsive Design
-@media (max-width: 1024px) {
-  .file-manager-vercel {
-    .panes-container.dual-pane {
-      grid-template-columns: 1fr;
-      
-      .file-pane.pane-right {
-        margin-top: var(--space-4);
-      }
-    }
-  }
-}
-
-@media (max-width: 768px) {
-  .file-manager-vercel {
-    height: calc(100vh - 80px);
-    padding: var(--space-3);
-    gap: var(--space-3);
-    
-    .toolbar-vercel {
-      padding: var(--space-3);
-      
-      .toolbar-left,
-      .toolbar-right {
-        flex: 1 1 100%;
-      }
-      
-      .storage-selector {
-        width: 100%;
-        flex-wrap: wrap;
-        
-        .storage-type-select,
-        .account-selector {
-          flex: 1;
-          min-width: 120px;
-        }
-      }
-    }
-    
-    .pane-header-vercel {
-      padding: var(--space-3) !important;
-      
-      .header-icon {
-        width: 32px !important;
-        height: 32px !important;
-      }
-      
-      .header-text h3 {
-        font-size: 0.875rem !important;
-      }
-    }
-    
-    .clipboard-status {
-      bottom: var(--space-4);
-      right: var(--space-4);
-      left: var(--space-4);
-      min-width: auto;
-    }
-  }
-  
-  .hidden-xs-only {
-    display: none !important;
-  }
-}
-
-@media (min-width: 769px) {
-  .hidden-sm-and-up {
-    display: none !important;
-  }
 }
 </style>

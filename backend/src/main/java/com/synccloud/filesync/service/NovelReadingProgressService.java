@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -29,6 +31,7 @@ public class NovelReadingProgressService {
     private final NovelReadingProgressRepository progressRepository;
     private final NovelArticleRepository articleRepository;
     private final NovelChapterRepository chapterRepository;
+    private final NovelCrawlHistoryService crawlHistoryService;
 
     public Optional<NovelReadingProgressDTO> getProgress(Long userId, Long articleId) {
         Long resolvedUserId = resolveUserId(userId);
@@ -79,7 +82,32 @@ public class NovelReadingProgressService {
                 ? request.getClientUpdatedAt()
                 : LocalDateTime.now());
         progress.setFinishedAt(isFinished(progress.getProgressPercent()) ? progress.getLastReadAt() : null);
-        return toDto(progressRepository.save(progress), article, chapter);
+        NovelReadingProgress saved = progressRepository.save(progress);
+        // 「最近观看」同时进历史记录板块（按 book 10 分钟节流）。
+        // 放到提交之后写：历史表插入失败时不会把阅读进度事务标成 rollback-only。
+        recordReadingAfterCommit(article, chapter);
+        return toDto(saved, article, chapter);
+    }
+
+    private void recordReadingAfterCommit(NovelArticle article, NovelChapter chapter) {
+        Runnable write = () -> {
+            try {
+                crawlHistoryService.recordReading(article.getId(), chapter.getId(), chapter.getTitle(),
+                        chapter.getChapterNo(), article.getTitle(), article.getSiteCode(), article.getSourceUrl());
+            } catch (Exception ignored) {
+                // 历史记录失败不影响阅读进度
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    write.run();
+                }
+            });
+            return;
+        }
+        write.run();
     }
 
     @Transactional

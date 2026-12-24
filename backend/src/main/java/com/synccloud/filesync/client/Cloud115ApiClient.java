@@ -135,6 +135,10 @@ public class Cloud115ApiClient {
         return directoryClient.createDirectory(parentId, name);
     }
 
+    public String createDirectory(String parentId, String name, String targetAccountId) throws Exception {
+        return directoryClient.createDirectory(parentId, name, targetAccountId);
+    }
+
     public boolean renameFile(String fileId, String newName) throws Exception {
         return directoryClient.renameFile(fileId, newName);
     }
@@ -215,6 +219,10 @@ public class Cloud115ApiClient {
         return downloadClient.getDownloadStream(pickCode);
     }
 
+    public InputStream getDownloadStream(String pickCode, String targetAccountId) throws Exception {
+        return downloadClient.getDownloadStream(pickCode, targetAccountId);
+    }
+
     public InputStream getDownloadStream(String pickCode, Long startByte, Long endByte) throws Exception {
         return downloadClient.getDownloadStream(pickCode, startByte, endByte);
     }
@@ -263,6 +271,13 @@ public class Cloud115ApiClient {
 
     public String uploadFile(Path filePath, String targetDirectoryId, Consumer<Long> progressCallback, Long speedLimitKBps, String resumePickCode) throws Exception {
         return uploadClient.uploadFile(filePath, targetDirectoryId, progressCallback, speedLimitKBps, resumePickCode);
+    }
+
+    /** 指定账号上传：备份等按账号隔离的链路使用，避免写到当前激活账号。 */
+    public String uploadFile(Path filePath, String targetDirectoryId, Consumer<Long> progressCallback,
+                             Long speedLimitKBps, String resumePickCode, String targetAccountId) throws Exception {
+        return uploadClient.uploadFile(filePath, targetDirectoryId, progressCallback,
+                speedLimitKBps, resumePickCode, targetAccountId);
     }
 
     public com.synccloud.filesync.dto.UploadResultDTO uploadFileWithDetails(

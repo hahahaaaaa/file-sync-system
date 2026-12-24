@@ -17,6 +17,29 @@ var (
 	anySpaceRe    = regexp.MustCompile(`\s+`)
 )
 
+var (
+	brRe        = regexp.MustCompile(`(?i)<br\s*/?>`)
+	blockEndRe  = regexp.MustCompile(`(?i)</(p|div|summary|h[1-6]|li|tr)>`)
+	tagRe       = regexp.MustCompile(`(?s)<[^>]*>`)
+	entityPairs = strings.NewReplacer(
+		"&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">",
+		"&quot;", "\"", "&#39;", "'", "&apos;", "'", "&hellip;", "…", "&mdash;", "—",
+	)
+)
+
+// HTMLToText 把 HTML 正文转成纯文本：保留段落换行、去掉标签与实体。
+// pixiv 章节正文是 HTML（<p>/<br>/<summary> + 实体），直接按字符数统计会把标签算进字数。
+func HTMLToText(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	value := brRe.ReplaceAllString(raw, "\n")
+	value = blockEndRe.ReplaceAllString(value, "\n\n")
+	value = tagRe.ReplaceAllString(value, "")
+	value = entityPairs.Replace(value)
+	return CleanText(value)
+}
+
 var removeSelectors = []string{
 	"script",
 	"style",

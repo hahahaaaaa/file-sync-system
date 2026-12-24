@@ -60,7 +60,7 @@ Configuration classes in `config/`:
 - `DuplicateProperties`: detection strategies (by-name, by-size, by-code, by-sha1)
 
 ### Database
-Supports H2 (dev), SQLite, and MySQL via `database.type` config. JPA auto-DDL is `update`.
+PostgreSQL is the only supported database. Flyway loads migrations from `db/migration/postgres`. JPA uses `ddl-auto: validate`.
 
 ### External Integrations
 - **115 Cloud**: OAuth authentication, file sync

@@ -82,9 +82,6 @@ export const getBackendBaseUrl = () => {
 export const getApiBaseUrl = () => `${getBackendBaseUrl().replace(/\/+$/, '')}/api`
 
 export const getWsBaseUrl = () => {
-  if (!isDesktopClient() && import.meta.env.DEV) {
-    return 'ws://localhost:8080/api/ws-native'
-  }
   const base = getBackendBaseUrl()
   const url = new URL(base)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'

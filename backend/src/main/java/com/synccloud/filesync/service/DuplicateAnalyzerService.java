@@ -58,6 +58,54 @@ public class DuplicateAnalyzerService {
     }
 
     /**
+     * 计算排重详情中的推荐优先级：番号后缀 -UC > -C > -U > 纯番号。
+     * 同一优先级再按文件大小和稳定的文件 ID 决定，避免每次扫描结果跳动。
+     */
+    public int recommendationSuffixRank(String filename) {
+        if (filename == null || filename.isBlank()) return 0;
+        String stem = filename.trim();
+        int dotIndex = stem.lastIndexOf('.');
+        if (dotIndex > 0) stem = stem.substring(0, dotIndex);
+        stem = stem.trim();
+
+        if (stem.matches("(?i).*[-_\\s]UC$")) return 4;
+        if (stem.matches("(?i).*[-_\\s]C$")) return 3;
+        if (stem.matches("(?i).*[-_\\s]U$")) return 2;
+        String baseCode = extractBaseCode(stem);
+        return !baseCode.isBlank() && baseCode.equalsIgnoreCase(stem) ? 1 : 0;
+    }
+
+    /**
+     * 从一组扫描文件中选择推荐保留项。
+     */
+    public Map<String, Object> chooseRecommendedFile(List<Map<String, Object>> files) {
+        if (files == null || files.isEmpty()) return null;
+        return files.stream().max((left, right) -> {
+            int rank = Integer.compare(recommendationSuffixRank(left.get("fn") instanceof String name ? name : null),
+                    recommendationSuffixRank(right.get("fn") instanceof String name ? name : null));
+            if (rank != 0) return rank;
+
+            int size = Long.compare(asFileSize(left.get("fs")), asFileSize(right.get("fs")));
+            if (size != 0) return size;
+
+            String leftId = String.valueOf(left.getOrDefault("fid", ""));
+            String rightId = String.valueOf(right.getOrDefault("fid", ""));
+            // max() 配合反向比较，保证相同条件下选择字典序较小的 ID。
+            return rightId.compareTo(leftId);
+        }).orElse(files.get(0));
+    }
+
+    private long asFileSize(Object value) {
+        if (value instanceof Number number) return number.longValue();
+        if (value == null) return 0L;
+        try {
+            return Long.parseLong(String.valueOf(value));
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
+    }
+
+    /**
      * 计算字符串相似度
      */
     public double calculateSimilarity(String s1, String s2) {

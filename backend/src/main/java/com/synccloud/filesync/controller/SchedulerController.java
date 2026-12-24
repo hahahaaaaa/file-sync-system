@@ -1,6 +1,7 @@
 package com.synccloud.filesync.controller;
 
 import com.synccloud.filesync.dto.ApiResponse;
+import com.synccloud.filesync.repository.CrawlerTaskRepository;
 import com.synccloud.filesync.repository.DuplicateTaskRepository;
 import com.synccloud.filesync.repository.SyncTaskRepository;
 import com.synccloud.filesync.repository.VideoStrmTaskRepository;
@@ -31,6 +32,7 @@ public class SchedulerController {
     private final SyncTaskRepository syncTaskRepository;
     private final VideoStrmTaskRepository videoStrmTaskRepository;
     private final DuplicateTaskRepository duplicateTaskRepository;
+    private final CrawlerTaskRepository crawlerTaskRepository;
 
     @GetMapping("/status")
     public ApiResponse<Map<String, Object>> status() {
@@ -74,13 +76,20 @@ public class SchedulerController {
         } catch (Exception e) {
             c.put("duplicateEnabled", -1);
         }
+        try {
+            c.put("crawlerEnabled", crawlerTaskRepository.findByScheduleEnabledTrue().size());
+        } catch (Exception e) {
+            c.put("crawlerEnabled", -1);
+        }
 
         int syncScheduled = countJobsInGroup("sync-jobs");
         int videoStrmScheduled = countJobsInGroup("video-strm-jobs");
         int duplicateScheduled = countJobsInGroup("duplicate-jobs");
+        int crawlerScheduled = countJobsInGroup("crawler-jobs");
         c.put("syncScheduled", syncScheduled);
         c.put("videoStrmScheduled", videoStrmScheduled);
         c.put("duplicateScheduled", duplicateScheduled);
+        c.put("crawlerScheduled", crawlerScheduled);
         return c;
     }
 

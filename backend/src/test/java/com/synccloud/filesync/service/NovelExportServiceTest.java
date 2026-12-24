@@ -14,6 +14,9 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Optional;
+import static org.mockito.Mockito.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipFile;
@@ -98,12 +101,96 @@ class NovelExportServiceTest {
         }
     }
 
+    private final NovelCoverService covers = mock(NovelCoverService.class);
+    private final CrawlerRuleService rules = mock(CrawlerRuleService.class);
+
+    @Test
+    void filtersOnlyExportedBodyAcrossFormats() throws Exception {
+        NovelArticle article = article(1L, "正文标题");
+        article.setContentHtml("<p title=\"正文\">正文</p>");
+        NovelExportService service = createService(List.of(article));
+        NovelExportRequest request = new NovelExportRequest();
+        request.setArticleIds(List.of(1L));
+        for (var format : NovelExportJob.Format.values()) {
+            if (format == NovelExportJob.Format.EPUB) continue;
+            request.setFormat(format);
+            request.setApplyContentRules(true);
+            var job = service.createExport(request);
+            assertEquals(NovelExportJob.Status.SUCCESS, job.getStatus(), job.getErrorMessage());
+            String output = Files.readString(Path.of(job.getFilePath()));
+            assertTrue(output.contains("正文标题"));
+            assertTrue(output.contains("已过滤"), format.name());
+            if (format == NovelExportJob.Format.JSON) {
+                var json = new ObjectMapper().readTree(output);
+                assertEquals("已过滤", json.path("contentText").asText());
+                assertEquals("已过滤", json.path("contentMarkdown").asText());
+                assertEquals("<p title=\"正文\">已过滤</p>", json.path("contentHtml").asText());
+            }
+        }
+        assertEquals("正文", article.getContentText());
+        assertEquals("<p title=\"正文\">正文</p>", article.getContentHtml());
+    }
+
+    @Test
+    void batchExportUsesOneSnapshotAndRespectsSite() throws Exception {
+        NovelArticle other = article(2L, "其他");
+        other.setSiteCode("pixiv");
+        var service = createService(List.of(article(1L, "本站"), other));
+        var request = new NovelExportRequest();
+        request.setArticleIds(List.of(1L, 2L));
+        request.setApplyContentRules(true);
+        try (ZipFile zip = new ZipFile(service.createExport(request).getFilePath())) {
+            assertTrue(entry(zip, "本站.md").endsWith("已过滤"));
+            assertTrue(entry(zip, "其他.md").endsWith("正文"));
+        }
+        verify(rules).listRules("replace");
+    }
+
+    @Test
+    void epubIncludesStoredCoverFirstAndNeverRestoresFilteredBody() throws Exception {
+        var article = article(1L, "测试");
+        var first = NovelChapter.builder().articleId(1L).chapterNo(1).title("正文标题")
+                .contentHtml("<p>正文</p>").build();
+        var second = NovelChapter.builder().articleId(1L).chapterNo(2).title("二").contentText("删除").build();
+        var service = createService(new FakeNovelArticleService(List.of(article), List.of(first, second)));
+        byte[] bytes = {1, 2, 3};
+        when(covers.loadCoverForExport(1L)).thenReturn(Optional.of(new NovelCoverService.CoverPayload(bytes, "image/png")));
+        var request = new NovelExportRequest();
+        request.setArticleIds(List.of(1L));
+        request.setFormat(NovelExportJob.Format.EPUB);
+        request.setApplyContentRules(true);
+        try (ZipFile zip = new ZipFile(service.createExport(request).getFilePath())) {
+            String opf = entry(zip, "OEBPS/content.opf");
+            assertTrue(opf.contains("properties=\"cover-image\""));
+            assertTrue(opf.contains("idref=\"cover\""));
+            assertTrue(opf.indexOf("idref=\"cover\"") < opf.indexOf("idref=\"chapter-1\""));
+            assertTrue(entry(zip, "OEBPS/cover.xhtml").contains("images/cover.png"));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(bytes,
+                    zip.getInputStream(zip.getEntry("OEBPS/images/cover.png")).readAllBytes());
+            String html = entry(zip, "OEBPS/chapters/chapter-1.xhtml");
+            assertTrue(html.contains("正文标题") && html.contains("<p>已过滤</p>"));
+            String empty = entry(zip, "OEBPS/chapters/chapter-2.xhtml");
+            assertTrue(!empty.contains("正文") && !empty.contains("删除"));
+        }
+        assertEquals("删除", second.getContentText());
+    }
+
+    private String entry(ZipFile zip, String name) throws Exception {
+        return new String(zip.getInputStream(zip.getEntry(name)).readAllBytes(), StandardCharsets.UTF_8);
+    }
+
     private NovelExportService createService(List<NovelArticle> articles) {
         return createService(new FakeNovelArticleService(articles));
     }
 
     private NovelExportService createService(FakeNovelArticleService articleService) {
-        NovelExportService service = new NovelExportService(fakeRepository(), articleService, new ObjectMapper());
+        when(rules.listRules("replace")).thenReturn(List.of(
+                Map.of("pattern", "正.", "replacement", "已过滤", "siteCode", "uaa"),
+                Map.of("pattern", "删除", "replacement", "", "isRegex", false),
+                Map.of("pattern", "已过滤", "replacement", "不应生效", "enabled", false)));
+        ObjectMapper mapper = new ObjectMapper();
+        NovelExportService service = new NovelExportService(fakeRepository(), articleService, covers, mapper,
+                new NovelContentRuleService(rules, mapper));
         ReflectionTestUtils.setField(service, "exportDirectory", exportDirectory.toString());
         return service;
     }
@@ -135,7 +222,7 @@ class NovelExportServiceTest {
         }
 
         FakeNovelArticleService(List<NovelArticle> articles, List<NovelChapter> chapters) {
-            super(null, null, null, null, null, null, new ObjectMapper(), null, null, null, null, null);
+            super(null, null, null, null, null, null, new ObjectMapper(), null, null, null, null, null, null, null, null, null, null, null, null, null, null);
             this.articles = articles;
             this.chapters = chapters;
         }

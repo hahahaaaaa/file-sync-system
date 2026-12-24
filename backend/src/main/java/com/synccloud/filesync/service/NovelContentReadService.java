@@ -86,11 +86,16 @@ public class NovelContentReadService {
     }
 
     public String readChapterText(NovelChapter chapter) {
+        return stripLeadingChapterTitle(rawChapterText(chapter), chapter.getTitle());
+    }
+
+    /** 合集识别必须保留正文里的第一行章标记。 */
+    public String rawChapterText(NovelChapter chapter) {
         String content = chapter.getContentText();
         if (content == null || content.isBlank()) {
             content = joinSegments(segmentRepository.findByChapterIdOrderBySegmentNoAsc(chapter.getId()), ContentKind.TEXT);
         }
-        return stripLeadingChapterTitle(content, chapter.getTitle());
+        return content;
     }
 
     public String readChapterMarkdown(NovelChapter chapter) {

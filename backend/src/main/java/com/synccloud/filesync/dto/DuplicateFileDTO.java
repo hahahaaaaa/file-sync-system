@@ -16,6 +16,7 @@ public class DuplicateFileDTO {
     
     private Long id;
     private String fileId;
+    private String pickCode;
     private String fileName;
     private String filePath;
     private Long fileSize;
@@ -25,5 +26,6 @@ public class DuplicateFileDTO {
     private String uploadTime;
     private boolean recommended;
     private boolean selected;
+    private boolean blacklisted;
     private String action;
 }

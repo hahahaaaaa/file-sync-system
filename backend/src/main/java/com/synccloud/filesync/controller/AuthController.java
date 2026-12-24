@@ -90,6 +90,9 @@ public class AuthController {
             StorageProvider p = parseProvider(provider);
             OAuthToken token = oAuthService.exchangeCodeForToken(p, code, accountId, accountName, clientId, clientSecret, redirectUri);
             return ApiResponse.success("授权成功", token);
+        } catch (BusinessException e) {
+            log.warn("获取令牌失败: {}", e.getMessage());
+            return ApiResponse.error(e.getMessage());
         } catch (Exception e) {
             log.error("获取令牌失败", e);
             return ApiResponse.error("获取令牌失败: " + e.getMessage());

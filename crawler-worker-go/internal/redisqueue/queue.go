@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -14,18 +15,38 @@ import (
 
 const releaseLockScript = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
 
+// noBlock 让 go-redis 不下发 BLOCK 参数（真正非阻塞）。Block: 0 会被下发成
+// `BLOCK 0`＝永久阻塞，见 XReadGroupArgs.Block 的用法（stream_commands.go: if a.Block >= 0）。
+const noBlock time.Duration = -1 * time.Millisecond
+
 type Queue struct {
 	cfg    config.Config
 	Client redis.UniversalClient
+
+	// messageStream 记录消息来自哪个 Stream：追更任务走独立 Stream，ACK 必须回到原 Stream。
+	streamMu      sync.Mutex
+	messageStream map[string]string
 }
 
 type Message struct {
 	ID     string
 	Fields map[string]string
+	// Stream 记录消息来源 Stream（追更 / 普通），用于 ACK 回到正确队列。
+	Stream string
 }
 
 func New(cfg config.Config, client redis.UniversalClient) *Queue {
-	return &Queue{cfg: cfg, Client: client}
+	return &Queue{cfg: cfg, Client: client, messageStream: map[string]string{}}
+}
+
+// taskStreams 返回需要建组 / 消费的 Stream：追更 Stream 优先，其次普通任务 Stream。
+func (q *Queue) taskStreams() []string {
+	streams := make([]string, 0, 2)
+	if strings.TrimSpace(q.cfg.FollowTaskStream) != "" {
+		streams = append(streams, q.cfg.FollowTaskStream)
+	}
+	streams = append(streams, q.cfg.TaskStream)
+	return streams
 }
 
 func NewRedisClient(cfg config.Config) (redis.UniversalClient, error) {
@@ -37,17 +58,14 @@ func NewRedisClient(cfg config.Config) (redis.UniversalClient, error) {
 }
 
 func (q *Queue) EnsureGroup(ctx context.Context) error {
-	err := q.Client.XGroupCreateMkStream(ctx, q.cfg.TaskStream, q.cfg.ConsumerGroup, "0").Err()
-	if err == nil {
-		return nil
+	for _, stream := range q.taskStreams() {
+		err := q.Client.XGroupCreateMkStream(ctx, stream, q.cfg.ConsumerGroup, "0").Err()
+		if err == nil || errors.Is(err, redis.Nil) || isBusyGroup(err) {
+			continue
+		}
+		return err
 	}
-	if errors.Is(err, redis.Nil) {
-		return nil
-	}
-	if isBusyGroup(err) {
-		return nil
-	}
-	return err
+	return nil
 }
 
 func (q *Queue) ClaimPending(ctx context.Context, capacity int) ([]Message, error) {
@@ -55,18 +73,26 @@ func (q *Queue) ClaimPending(ctx context.Context, capacity int) ([]Message, erro
 		return nil, nil
 	}
 	count := min(q.cfg.PendingClaimCount, capacity)
-	result, _, err := q.Client.XAutoClaim(ctx, &redis.XAutoClaimArgs{
-		Stream:   q.cfg.TaskStream,
-		Group:    q.cfg.ConsumerGroup,
-		Consumer: q.cfg.ConsumerName,
-		MinIdle:  q.cfg.PendingClaimIdle,
-		Start:    "0-0",
-		Count:    int64(count),
-	}).Result()
-	if err != nil {
-		return nil, err
+	messages := make([]Message, 0, count)
+	for _, stream := range q.taskStreams() {
+		if len(messages) >= count {
+			break
+		}
+		result, _, err := q.Client.XAutoClaim(ctx, &redis.XAutoClaimArgs{
+			Stream:   stream,
+			Group:    q.cfg.ConsumerGroup,
+			Consumer: q.cfg.ConsumerName,
+			MinIdle:  q.cfg.PendingClaimIdle,
+			Start:    "0-0",
+			Count:    int64(count - len(messages)),
+		}).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return messages, err
+		}
+		messages = append(messages, convertMessages(result, stream)...)
 	}
-	return convertMessages(result), nil
+	q.track(messages)
+	return messages, nil
 }
 
 func (q *Queue) ReadNew(ctx context.Context, capacity int) ([]Message, error) {
@@ -74,6 +100,32 @@ func (q *Queue) ReadNew(ctx context.Context, capacity int) ([]Message, error) {
 		return nil, nil
 	}
 	count := min(q.cfg.StreamReadCount, capacity)
+	// 1) 先非阻塞 drain 追更 Stream：追更优先级高于普通采集（D20）
+	if follow := strings.TrimSpace(q.cfg.FollowTaskStream); follow != "" {
+		streams, err := q.Client.XReadGroup(ctx, &redis.XReadGroupArgs{
+			Group:    q.cfg.ConsumerGroup,
+			Consumer: q.cfg.ConsumerName,
+			Streams:  []string{follow, ">"},
+			Count:    int64(count),
+			// 注意：go-redis 的 Block 语义是「>= 0 才下发 BLOCK 参数」，因此
+			// Block: 0 会被翻译成 `BLOCK 0`（Redis 侧＝永久阻塞），不是「不阻塞」。
+			// 追更 Stream 为空时这里会永久卡住，普通采集任务再也读不到（线上任务长期 PENDING 事故）。
+			// 想不阻塞必须传负数（不追加 BLOCK 参数）。
+			Block: noBlock,
+		}).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return nil, err
+		}
+		messages := make([]Message, 0)
+		for _, stream := range streams {
+			messages = append(messages, convertMessages(stream.Messages, follow)...)
+		}
+		if len(messages) > 0 {
+			q.track(messages)
+			return messages, nil
+		}
+	}
+	// 2) 追更队列为空时才阻塞消费普通任务 Stream
 	streams, err := q.Client.XReadGroup(ctx, &redis.XReadGroupArgs{
 		Group:    q.cfg.ConsumerGroup,
 		Consumer: q.cfg.ConsumerName,
@@ -89,13 +141,36 @@ func (q *Queue) ReadNew(ctx context.Context, capacity int) ([]Message, error) {
 	}
 	messages := make([]Message, 0)
 	for _, stream := range streams {
-		messages = append(messages, convertMessages(stream.Messages)...)
+		messages = append(messages, convertMessages(stream.Messages, q.cfg.TaskStream)...)
 	}
+	q.track(messages)
 	return messages, nil
 }
 
+func (q *Queue) track(messages []Message) {
+	for _, message := range messages {
+		q.rememberStream(message.ID, message.Stream)
+	}
+}
+
 func (q *Queue) Ack(ctx context.Context, messageID string) error {
-	return q.Client.XAck(ctx, q.cfg.TaskStream, q.cfg.ConsumerGroup, messageID).Err()
+	q.streamMu.Lock()
+	stream := q.messageStream[messageID]
+	delete(q.messageStream, messageID)
+	q.streamMu.Unlock()
+	if stream == "" {
+		stream = q.cfg.TaskStream
+	}
+	return q.Client.XAck(ctx, stream, q.cfg.ConsumerGroup, messageID).Err()
+}
+
+func (q *Queue) rememberStream(messageID, stream string) {
+	if messageID == "" || stream == "" {
+		return
+	}
+	q.streamMu.Lock()
+	q.messageStream[messageID] = stream
+	q.streamMu.Unlock()
 }
 
 func (q *Queue) AcquireTaskLock(ctx context.Context, taskID, lockValue string) (bool, error) {
@@ -104,17 +179,15 @@ func (q *Queue) AcquireTaskLock(ctx context.Context, taskID, lockValue string) (
 
 func (q *Queue) RefreshTaskLock(ctx context.Context, taskID, lockValue string) error {
 	key := TaskLockKey(q.cfg, taskID)
-	current, err := q.Client.Get(ctx, key).Result()
-	if err == redis.Nil {
-		return errors.New("task lock no longer exists")
-	}
+	const renew = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end"
+	ok, err := q.Client.Eval(ctx, renew, []string{key}, lockValue, maxDuration(time.Second, q.cfg.TaskLockTTL).Milliseconds()).Int()
 	if err != nil {
 		return err
 	}
-	if current != lockValue {
+	if ok != 1 {
 		return errors.New("task lock value changed")
 	}
-	return q.Client.PExpire(ctx, key, maxDuration(time.Second, q.cfg.TaskLockTTL)).Err()
+	return nil
 }
 
 func (q *Queue) ReleaseTaskLock(ctx context.Context, taskID, lockValue string) error {
@@ -152,14 +225,14 @@ func RefreshInterval(cfg config.Config) time.Duration {
 	return configured
 }
 
-func convertMessages(messages []redis.XMessage) []Message {
+func convertMessages(messages []redis.XMessage, stream string) []Message {
 	result := make([]Message, 0, len(messages))
 	for _, message := range messages {
 		fields := make(map[string]string, len(message.Values))
 		for key, value := range message.Values {
 			fields[key] = toString(value)
 		}
-		result = append(result, Message{ID: message.ID, Fields: fields})
+		result = append(result, Message{ID: message.ID, Fields: fields, Stream: stream})
 	}
 	return result
 }

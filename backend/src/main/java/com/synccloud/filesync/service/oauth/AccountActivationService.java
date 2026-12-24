@@ -42,6 +42,7 @@ public class AccountActivationService {
         if (allTokens == null || allTokens.isEmpty()) return;
 
         for (OAuthToken token : allTokens) {
+            if (skipInvalid115Account(token)) continue;
             StorageProvider provider = token.getProvider() != null ? token.getProvider() : StorageProvider.CLOUD115;
 
             if (token.isExpired() && (token.getRefreshToken() == null || token.getRefreshToken().isBlank())) {
@@ -64,6 +65,7 @@ public class AccountActivationService {
                     String reason = "定时自动刷新，provider=" + provider + ", 账号ID=" + token.getAccountId();
                     emailAlertNotificationService.notifyTokenRefresh(success, reason);
                 }
+                if (!success && provider == StorageProvider.CLOUD115) continue;
             }
 
             if (!token.isActive()) {
@@ -88,6 +90,10 @@ public class AccountActivationService {
             return result;
         }
 
+        if (skipInvalid115Account(token)) {
+            return Map.of("success", false, "requiresReauth", true, "message", "115 账号需要重新授权");
+        }
+
         if (token.isExpired()) {
             log.info("账号令牌已过期，尝试刷新，账号ID: {}", accountId);
             boolean refreshSuccess = token.getProvider() == StorageProvider.BAIDU_PAN
@@ -95,9 +101,10 @@ public class AccountActivationService {
                     : cloud115OAuthService.refreshToken(token);
 
             if (!refreshSuccess) {
+                boolean reauth = token.getProvider() == StorageProvider.BAIDU_PAN || token.needs115Reauth();
                 result.put("success", false);
-                result.put("message", "令牌已过期且无法自动刷新，需要重新授权");
-                result.put("requiresReauth", true);
+                result.put("message", reauth ? "令牌已过期且无法自动刷新，需要重新授权" : "115 令牌刷新失败，请稍后重试或重新授权");
+                result.put("requiresReauth", reauth);
                 return result;
             }
         }
@@ -139,6 +146,7 @@ public class AccountActivationService {
 
         int activatedCount = 0;
         for (OAuthToken token : tokens) {
+            if (skipInvalid115Account(token)) continue;
             if (token.isExpired() && (token.getRefreshToken() == null || token.getRefreshToken().isBlank())) {
                 log.warn("账户 {} 的令牌已过期且无法刷新，跳过激活", token.getAccountId());
                 continue;
@@ -179,6 +187,7 @@ public class AccountActivationService {
         if (tokens == null || tokens.isEmpty()) return;
 
         for (OAuthToken token : tokens) {
+            if (skipInvalid115Account(token)) continue;
             if (!token.isActive() && (!token.isExpired() || (token.getRefreshToken() != null && !token.getRefreshToken().isBlank()))) {
                 token.setActive(true);
                 tokenRepository.save(token);
@@ -191,5 +200,12 @@ public class AccountActivationService {
                 log.warn("账户令牌已失效，停用：provider={}, accountId={}", provider, token.getAccountId());
             }
         }
+    }
+
+    private boolean skipInvalid115Account(OAuthToken token) {
+        if (!token.needs115Reauth()) return false;
+        token.setActive(false);
+        token.setRequiresReauth(true);
+        return true;
     }
 }

@@ -21,7 +21,6 @@ func TestProfilePayloadUsesStableSettings(t *testing.T) {
 		CloakHardwareConcurrency:  8,
 		CloakGPUVendor:            "Intel",
 		CloakGPURenderer:          "Mesa",
-		CloakProxy:                "socks5://user:pass@proxy:1080",
 		CloakGeoIP:                true,
 		CloakFingerprintScope:     "profile",
 	}
@@ -33,7 +32,7 @@ func TestProfilePayloadUsesStableSettings(t *testing.T) {
 		UserAgent:      "Mozilla/5.0 Test",
 	}
 
-	payload := ProfilePayload(cfg, bundle, "uaa", "main")
+	payload := ProfilePayload(cfg, bundle, "uaa", "main", "socks5://user:pass@proxy:1080")
 
 	if payload["name"] != "novel-uaa-main" {
 		t.Fatalf("unexpected name: %v", payload["name"])
@@ -44,11 +43,21 @@ func TestProfilePayloadUsesStableSettings(t *testing.T) {
 	if payload["locale"] != "zh-CN" {
 		t.Fatalf("unexpected locale: %v", payload["locale"])
 	}
-	if payload["user_agent"] != "Mozilla/5.0 Test" {
-		t.Fatalf("unexpected user_agent: %v", payload["user_agent"])
+	if payload["user_agent"] != nil {
+		t.Fatalf("user_agent 不在 Manager schema 里，不应发送: %v", payload["user_agent"])
 	}
-	if payload["headless"] != false {
-		t.Fatalf("unexpected headless: %v", payload["headless"])
+	if payload["headless"] != nil {
+		t.Fatalf("headless 不在 Manager schema 里，不应发送: %v", payload["headless"])
+	}
+	allowed := map[string]bool{
+		"name": true, "fingerprint_seed": true, "proxy": true, "timezone": true, "locale": true,
+		"screen_width": true, "screen_height": true, "gpu_family": true, "humanize": true,
+		"human_preset": true, "geoip": true, "clipboard_sync": true, "auto_launch": true,
+	}
+	for key := range payload {
+		if !allowed[key] {
+			t.Fatalf("payload 含 Manager 不接受的字段: %s", key)
+		}
 	}
 	if FingerprintSeed(cfg, bundle, "uaa", "main") != FingerprintSeed(cfg, bundle, "uaa", "main") {
 		t.Fatal("fingerprint seed is not stable")
@@ -97,7 +106,7 @@ func TestEnsureProfileCreatesLaunchesAndWaits(t *testing.T) {
 		CloakManagerProfilePrefix: "crawler",
 		CloakFingerprintScope:     "profile",
 	}
-	profile, err := NewManagerClient(cfg).EnsureProfile(context.Background(), cfg, SessionBundle{}, "uaa", "main")
+	profile, err := NewManagerClient(cfg).EnsureProfile(context.Background(), cfg, SessionBundle{}, "uaa", "main", "http://proxy:10808")
 	if err != nil {
 		t.Fatalf("ensure profile: %v", err)
 	}
@@ -110,6 +119,8 @@ func TestEnsureProfileCreatesLaunchesAndWaits(t *testing.T) {
 	}
 	expected := []string{
 		"GET /api/profiles",
+		"GET /api/profiles",
+		"GET /api/profiles",
 		"POST /api/profiles",
 		"PUT /api/profiles/profile-1",
 		"POST /api/profiles/profile-1/launch",
@@ -117,6 +128,113 @@ func TestEnsureProfileCreatesLaunchesAndWaits(t *testing.T) {
 	}
 	if !reflect.DeepEqual(requests, expected) {
 		t.Fatalf("requests mismatch:\nwant %#v\n got %#v", expected, requests)
+	}
+}
+
+func TestEnsureProfileReusesRunningSiteProfile(t *testing.T) {
+	requests := make([]string, 0)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/profiles":
+			writeJSON(t, w, []Profile{{ID: "profile-9", Name: "crawler-sis001-sis001-main", Status: "running", Proxy: "http://proxy:10808"}})
+		case "GET /api/profiles/profile-9":
+			writeJSON(t, w, Profile{ID: "profile-9", Name: "crawler-sis001-sis001-main", Status: "running", Proxy: "http://proxy:10808"})
+		case "GET /api/profiles/profile-9/status":
+			writeJSON(t, w, ProfileStatus{ProfileID: "profile-9", Status: "running", CDPURL: "/api/profiles/profile-9/cdp"})
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	cfg := config.Config{
+		CloakManagerURL:           server.URL,
+		CloakManagerLaunchTimeout: time.Second,
+		CloakManagerProfilePrefix: "crawler",
+	}
+	profile, err := NewManagerClient(cfg).EnsureProfile(context.Background(), cfg, SessionBundle{}, "sis001", "", "http://proxy:10808")
+	if err != nil {
+		t.Fatalf("ensure profile: %v", err)
+	}
+	if profile.ID != "profile-9" || profile.CDPURL != server.URL+"/api/profiles/profile-9/cdp" {
+		t.Fatalf("unexpected profile: %#v", profile)
+	}
+	expected := []string{
+		"GET /api/profiles",
+		"GET /api/profiles",
+		"GET /api/profiles/profile-9",
+		"GET /api/profiles/profile-9/status",
+	}
+	if !reflect.DeepEqual(requests, expected) {
+		t.Fatalf("requests mismatch:\nwant %#v\n got %#v", expected, requests)
+	}
+}
+
+func TestEnsureProfileClearsStaleProxyOnStoppedProfile(t *testing.T) {
+	requests := make([]string, 0)
+	updatedPayload := map[string]any{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/profiles":
+			writeJSON(t, w, []Profile{{ID: "profile-9", Name: "crawler-sis001-sis001-main", Status: "stopped", Proxy: "http://proxy:10808"}})
+		case "PUT /api/profiles/profile-9":
+			if err := json.NewDecoder(r.Body).Decode(&updatedPayload); err != nil {
+				t.Fatalf("decode update payload: %v", err)
+			}
+			writeJSON(t, w, Profile{ID: "profile-9", Name: "crawler-sis001-sis001-main", Status: "stopped"})
+		case "POST /api/profiles/profile-9/launch":
+			writeJSON(t, w, Profile{ID: "profile-9", Name: "crawler-sis001-sis001-main", Status: "starting"})
+		case "GET /api/profiles/profile-9/status":
+			writeJSON(t, w, ProfileStatus{ProfileID: "profile-9", Status: "running", CDPURL: "/api/profiles/profile-9/cdp"})
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	cfg := config.Config{
+		CloakManagerURL:           server.URL,
+		CloakManagerLaunchTimeout: time.Second,
+		CloakManagerProfilePrefix: "crawler",
+	}
+	if _, err := NewManagerClient(cfg).EnsureProfile(context.Background(), cfg, SessionBundle{}, "sis001", "", ""); err != nil {
+		t.Fatalf("ensure profile: %v", err)
+	}
+	expected := []string{
+		"GET /api/profiles",
+		"GET /api/profiles",
+		"PUT /api/profiles/profile-9",
+		"POST /api/profiles/profile-9/launch",
+		"GET /api/profiles/profile-9/status",
+	}
+	if !reflect.DeepEqual(requests, expected) {
+		t.Fatalf("requests mismatch:\nwant %#v\n got %#v", expected, requests)
+	}
+	if proxy, ok := updatedPayload["proxy"]; !ok || proxy != "" {
+		t.Fatalf("直连时必须把 Profile 代理清空: %#v", updatedPayload)
+	}
+}
+
+func TestEnsureProfileRejectsProxyMismatchOnRunningSharedProfile(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/profiles":
+			writeJSON(t, w, []Profile{{ID: "profile-9", Name: "crawler-sis001-sis001-main", Status: "running", Proxy: "http://old-proxy:10808"}})
+		default:
+			t.Fatalf("共享 Profile 代理冲突时不应改写 Profile，收到请求: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	cfg := config.Config{
+		CloakManagerURL:           server.URL,
+		CloakManagerLaunchTimeout: time.Second,
+		CloakManagerProfilePrefix: "crawler",
+	}
+	if _, err := NewManagerClient(cfg).EnsureProfile(context.Background(), cfg, SessionBundle{}, "sis001", "", ""); err == nil {
+		t.Fatal("共享会话 Profile 正在运行且代理不一致时应明确失败")
 	}
 }
 

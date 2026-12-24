@@ -172,6 +172,13 @@ export const duplicateApi = {
       params: { fileId, pickCode, fileName, reason }
     })
   },
+
+  batchAddToBlacklist(items) {
+    const requests = (items || []).map(item => this.addToBlacklist(
+      item.fileId, item.pickCode, item.fileName, item.reason
+    ))
+    return Promise.all(requests)
+  },
   
   // ==================== 历史记录 ====================
   

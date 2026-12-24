@@ -4,18 +4,7 @@ server:
     context-path: /api
 
 database:
-  type: ${DATABASE_TYPE:postgres}  # 可选: h2, sqlite, mysql, postgres
-  h2:
-    file-path: ./data/filesync
-  sqlite:
-    file-path: ./data/filesync.db
-  mysql:
-    host: ${DB_HOST:localhost}
-    port: ${DB_PORT:3306}
-    database: ${DB_NAME:filesync}
-    username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:}
-    use-ssl: ${DB_SSL:false}
+  type: ${DATABASE_TYPE:postgres}
   postgres:
     host: ${PG_HOST:localhost}
     port: ${PG_PORT:5432}
@@ -28,6 +17,16 @@ spring:
   application:
     name: file-sync-system
 
+  # @Scheduled 默认只有 1 个线程（池大小 1），所有定时任务串行执行。
+  # 网络探测（每 5 秒）、追更检查、爬虫恢复等任一任务卡住，排在后面的 cron
+  # （如每日额度重置 0 5 0 * * ?）就会被整体顺延，本次事故中晚了 8 小时才跑。
+  # 这里显式给足线程，避免定时任务互相阻塞。
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULING_POOL_SIZE:4}
+      thread-name-prefix: fss-sched-
+
   servlet:
     multipart:
       max-file-size: ${SYNC_MANUAL_UPLOAD_MAX_SIZE_MB:2048}MB
@@ -39,29 +38,27 @@ spring:
     resources:
       add-mappings: false
 
-  datasource:
-    url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DATABASE:filesync}?ssl=${PG_SSL:false}
-    driver-class-name: org.postgresql.Driver
-    username: ${PG_USERNAME:filesync}
-    password: ${PG_PASSWORD:}
-  
-  h2:
-    console:
-      enabled: false
-      path: /h2-console
-  
+  flyway:
+    enabled: true
+    locations: classpath:db/migration/postgres
+    clean-disabled: true
+    baseline-on-migrate: true
+    baseline-version: 1
+    validate-on-migrate: true
+
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     show-sql: false
     properties:
       hibernate:
         format_sql: true
-  
+
   quartz:
     job-store-type: jdbc
     jdbc:
-      initialize-schema: ${QUARTZ_INITIALIZE_SCHEMA:never}
+      # Quartz 表由 Flyway V1 基线管理，启动时不重复初始化。
+      initialize-schema: never
     properties:
       org:
         quartz:
@@ -71,7 +68,7 @@ spring:
           threadPool:
             threadCount: 10
           jobStore:
-            driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+            driverDelegateClass: ${QUARTZ_DRIVER_DELEGATE:org.quartz.impl.jdbcjobstore.PostgreSQLDelegate}
 
   cache:
     type: caffeine
@@ -88,6 +85,10 @@ spring:
       repositories:
         enabled: false
 
+page-access:
+  enabled: ${PAGE_ACCESS_ENABLED:false}
+  password: ${PAGE_ACCESS_PASSWORD:}
+
 progress:
   store: ${PROGRESS_STORE:redis}
   redis:
@@ -98,9 +99,13 @@ progress:
 
 # 115 Open API Configuration
 cloud115:
-  client-id: ${CLOUD115_CLIENT_ID:}
-  client-secret: ${CLOUD115_CLIENT_SECRET:}
-  redirect-uri: ${CLOUD115_REDIRECT_URI:}
+  # 凭证不再从 CLOUD115_CLIENT_ID / _SECRET / _REDIRECT_URI 环境变量读取。
+  # 首次授权由「设置 → 账号配置」页面传入（/auth/authorize、/auth/token 的 clientId 等参数），
+  # 换取 token 后写入 oauth_token 表，refreshToken 复用表内凭证。
+  # /auth/config 只返回空默认值，页面需手填，属于预期行为。
+  client-id: ""
+  client-secret: ""
+  redirect-uri: ""
   auth-base-url: https://passportapi.115.com
   api-base-url: https://proapi.115.com
   oss-base-url: ${OSS_BASE_URL:http://oss-cn-shenzhen.aliyuncs.com}
@@ -172,12 +177,38 @@ crawler:
   redis:
     enabled: ${CRAWLER_REDIS_ENABLED:true}
     task-stream: ${CRAWLER_TASK_STREAM:crawler:tasks}
+    # 追更任务独立 Stream：worker 先 drain 该 Stream，再消费普通任务（D20 串行屏障）
+    follow-task-stream: ${CRAWLER_FOLLOW_TASK_STREAM:crawler:tasks:follow}
     consumer-group: ${CRAWLER_CONSUMER_GROUP:crawler-workers}
     checkpoint-prefix: ${CRAWLER_CHECKPOINT_PREFIX:crawler:task}
   export:
     directory: ${CRAWLER_EXPORT_DIR:./data/crawler/exports}
   session:
     encryption-key: ${CRAWLER_SESSION_ENCRYPTION_KEY:}
+  # UAA 在线阅读按需入库：worker 同步阅读接口（见 md/UAA在线阅读按需入库方案.md）
+  read-api:
+    worker-url: ${UAA_READ_WORKER_URL:http://novel-crawler-worker:8099}
+    connect-timeout-ms: ${UAA_READ_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${UAA_READ_READ_TIMEOUT_MS:22000}
+    lock-ttl-seconds: ${UAA_READ_LOCK_TTL_SECONDS:110}
+    lock-wait-seconds: ${UAA_READ_LOCK_WAIT_SECONDS:5}
+  # UAA 单账户每日章节额度（见 md/UAA单账户每日抓取额度方案.md）：日界时区
+  quota:
+    zone: ${CRAWLER_QUOTA_ZONE:Asia/Shanghai}
+
+# 媒体对象存储（silo，S3 协议兼容）：小说封面 / 正文插图 / 漫画图片。
+# 图片本体只存对象存储，PG 只存 object key；凭证只走环境变量 / 密文，不明文下发前端。
+media:
+  s3:
+    enabled: ${MEDIA_S3_ENABLED:false}
+    endpoint: ${MEDIA_S3_ENDPOINT:http://localhost:9000}
+    region: ${MEDIA_S3_REGION:us-east-1}
+    bucket: ${MEDIA_S3_BUCKET:fss-media}
+    prefix: ${MEDIA_S3_PREFIX:media}
+    access-key: ${MEDIA_S3_ACCESS_KEY:}
+    secret-key: ${MEDIA_S3_SECRET_KEY:}
+    path-style: ${MEDIA_S3_PATH_STYLE:true}
+    auto-create-bucket: ${MEDIA_S3_AUTO_CREATE_BUCKET:true}
 
 # Duplicate Detection Configuration
 duplicate:

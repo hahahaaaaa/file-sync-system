@@ -15,10 +15,15 @@ import java.util.stream.Collectors;
 /**
  * 离线模式控制器
  * 提供离线操作管理和网络状态查询的API
+ *
+ * <p>注意：应用已配置 {@code server.servlet.context-path=/api}，控制器里<b>不能</b>再写 /api 前缀，
+ * 否则实际路径会变成 {@code /api/api/offline/...}。历史上这里写成 {@code /api/offline}，
+ * 导致 worker 与前端按 {@code /api/offline/network/status} 访问时 404，
+ * 再被 GlobalExceptionHandler 兜底成「系统繁忙」500（2026-12-02 修复）。</p>
  */
 @Slf4j
 @RestController
-@RequestMapping("/api/offline")
+@RequestMapping("/offline")
 @RequiredArgsConstructor
 public class OfflineController {
     

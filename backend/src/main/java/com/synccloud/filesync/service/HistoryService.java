@@ -2,7 +2,6 @@ package com.synccloud.filesync.service;
 
 import com.synccloud.filesync.dto.UnifiedHistoryView;
 import com.synccloud.filesync.entity.NovelCrawlHistory;
-import com.synccloud.filesync.entity.ReaderSyncHistory;
 import com.synccloud.filesync.entity.SyncHistory;
 import com.synccloud.filesync.repository.EmbyHistoryRepository;
 import com.synccloud.filesync.repository.DuplicateHistoryRepository;
@@ -42,7 +41,6 @@ public class HistoryService {
     private final VideoStrmHistoryRepository videoStrmHistoryRepository;
     private final EmbyHistoryRepository embyHistoryRepository;
     private final NovelCrawlHistoryService novelCrawlHistoryService;
-    private final ReaderSyncHistoryService readerSyncHistoryService;
     private final JdbcTemplate jdbcTemplate;
 
     // count 查询缓存：key = "source|taskId|op|status"，TTL 60s，避免翻页时重复全表 count
@@ -80,10 +78,8 @@ public class HistoryService {
             List<UnifiedHistoryView> content = historyRepository.findSyncSourceHistoryPage(source, taskId, fop, fstatus, size, offset);
             long total = countCache.get(cacheKey, k -> historyRepository.countSyncSourceHistory(source, taskId, fop, fstatus));
             return new PageImpl<>(content, pageable, total);
-        } else if ("NOVEL_CRAWL".equals(source)) {
-            return queryNovelCrawlHistory(taskId, fop, fstatus, pageable, cacheKey);
-        } else if ("READER_SYNC".equals(source)) {
-            return queryReaderSyncHistory(fop, fstatus, pageable, cacheKey);
+        } else if ("NOVEL_CRAWL".equals(source) || "NOVEL_READ".equals(source)) {
+            return queryNovelCrawlHistory(source, taskId, fop, fstatus, pageable, cacheKey);
         }
 
         return historyRepository.findUnifiedHistory(source, taskId, op, status, pageable);
@@ -345,22 +341,12 @@ public class HistoryService {
     
     public record TaskStatistics(long successCount, long failedCount, long skippedCount) {}
 
-    private Page<UnifiedHistoryView> queryNovelCrawlHistory(Long taskId, String op, String status,
+    private Page<UnifiedHistoryView> queryNovelCrawlHistory(String source, Long taskId, String op, String status,
                                                              Pageable pageable, String cacheKey) {
         Page<NovelCrawlHistory> page = novelCrawlHistoryService.search(
-                "NOVEL_CRAWL", taskId, op, status, pageable);
+                source, taskId, op, status, pageable);
         List<UnifiedHistoryView> content = page.getContent().stream()
                 .map(this::mapNovelCrawlToUnified)
-                .toList();
-        return new PageImpl<>(content, pageable, page.getTotalElements());
-    }
-
-    private Page<UnifiedHistoryView> queryReaderSyncHistory(String op, String status,
-                                                             Pageable pageable, String cacheKey) {
-        Page<ReaderSyncHistory> page = readerSyncHistoryService.search(
-                "READER_SYNC", op, status, pageable);
-        List<UnifiedHistoryView> content = page.getContent().stream()
-                .map(this::mapReaderSyncToUnified)
                 .toList();
         return new PageImpl<>(content, pageable, page.getTotalElements());
     }
@@ -380,28 +366,8 @@ public class HistoryService {
                 null,                         // durationMs
                 h.getSiteCode(),              // provider
                 null,                         // cloudAccountId
-                "NOVEL_CRAWL",                // source
+                h.getSource(),                // source（NOVEL_CRAWL / NOVEL_READ）
                 h.getContentHash()            // sha1
-        );
-    }
-
-    private UnifiedHistoryView mapReaderSyncToUnified(ReaderSyncHistory h) {
-        return new UnifiedHistoryDTO(
-                h.getId(),                    // id
-                null,                         // syncTaskId
-                h.getOperationType(),         // operationType
-                h.getTitle(),                 // fileName
-                null,                         // localPath
-                h.getReaderBookUrl(),         // cloudPath
-                null,                         // fileSize
-                h.getStatus(),                // status
-                h.getErrorMessage(),          // errorMessage
-                h.getOperationTime(),         // operationTime
-                null,                         // durationMs
-                h.getReaderBaseUrl(),         // provider
-                null,                         // cloudAccountId
-                "READER_SYNC",                // source
-                null                          // sha1
         );
     }
 
@@ -412,26 +378,19 @@ public class HistoryService {
         long embyCount = embyHistoryRepository.count();
         long syncCount = historyRepository.count();
         long novelCrawlCount = countNovelCrawl();
-        long readerSyncCount = countReaderSync();
-        long total = videoCount + dupCount + embyCount + syncCount + novelCrawlCount + readerSyncCount;
-        log.info("开始清空历史记录：sync={}, duplicate={}, videoStrm={}, emby={}, novelCrawl={}, readerSync={}, 合计={}",
-                syncCount, dupCount, videoCount, embyCount, novelCrawlCount, readerSyncCount, total);
+        long total = videoCount + dupCount + embyCount + syncCount + novelCrawlCount;
+        log.info("开始清空历史记录：sync={}, duplicate={}, videoStrm={}, emby={}, novelCrawl={}, 合计={}",
+                syncCount, dupCount, videoCount, embyCount, novelCrawlCount, total);
         videoStrmHistoryRepository.deleteAllInBatch();
         duplicateHistoryRepository.deleteAllInBatch();
         embyHistoryRepository.deleteAllInBatch();
         historyRepository.deleteAllInBatch();
         novelCrawlHistoryService.cleanupBefore(LocalDateTime.now());
-        readerSyncHistoryService.cleanupBefore(LocalDateTime.now());
         log.info("历史记录清空完成，共删除 {} 条记录", total);
     }
 
     private long countNovelCrawl() {
         return novelCrawlHistoryService.search("NOVEL_CRAWL", null, null, null,
-                PageRequest.of(0, 1)).getTotalElements();
-    }
-
-    private long countReaderSync() {
-        return readerSyncHistoryService.search("READER_SYNC", null, null,
                 PageRequest.of(0, 1)).getTotalElements();
     }
 }

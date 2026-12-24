@@ -1,0 +1,194 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =====================================================
+   Geist base styles — see DESIGN.md
+   ===================================================== */
+@layer base {
+  html {
+    font-size: 16px;
+    height: 100%;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-gray-50 text-gray-900 font-sans;
+    height: 100%;
+    overflow: hidden;
+    line-height: 1.56;
+    font-feature-settings: 'liga';
+  }
+
+  ::selection {
+    background: hsla(0, 0%, 95%, 1);
+  }
+
+  :focus-visible {
+    outline: 2px solid hsla(212, 100%, 48%, 1);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-gray-100 rounded-pill;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-gray-200;
+  }
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* 视觉规范 §3.1：令牌别名。仅声明变量，不改变任何既有令牌值 / 选择器表现，
+   供需写原生 CSS 的位置（GDropdown danger、弹层等）引用；与桌面端 :where 块同源。 */
+:root {
+  --g-text: #171717;
+  --g-text-2: #4d4d4d;
+  --g-text-3: #666666;
+  --g-faint: #808080;
+  --g-divider: #ebebeb;
+  --g-surface-2: #fafafa;
+  --g-surface: #ffffff;
+  --g-link: #0072f5;
+  --g-badge-bg: #ebf5ff;
+  --g-badge-text: #0068d6;
+  --g-danger: #ff5b4f;
+  --g-danger-text: #c73f35;
+  --g-success: #22c55e;
+  --g-warning: #f59e0b;
+  --g-focus: hsla(212, 100%, 48%, 1);
+  --g-touch-min: 44px;
+  --g-font-min: 16px;
+  --g-safe-bottom: env(safe-area-inset-bottom);
+  --g-safe-top: env(safe-area-inset-top);
+}
+
+@layer components {
+  /* Shared primitives used across views */
+  .g-card {
+    @apply bg-white rounded-md shadow-card transition-shadow duration-200;
+  }
+  .g-card:hover {
+    @apply shadow-elevated;
+  }
+
+  .g-label {
+    @apply block text-sm font-medium text-gray-900 mb-1.5;
+  }
+
+  /* ≤768 表单保持单列：sm(640) 只管密度，不参与表单栅格切换（视觉规范 §5.4）。 */
+  .g-form-grid {
+    @apply grid grid-cols-1 md:grid-cols-2 gap-4;
+  }
+
+  .g-form-section-title {
+    @apply text-sm font-semibold text-gray-900 mb-4 pb-2 shadow-border;
+  }
+}
+
+/* 手机没有 hover：带 title 的截断文本必须能看到全文，不能把 title 当唯一信息入口。 */
+@media (max-width: 768px) {
+  .truncate[title] {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+
+  /* 表格是例外：卡片替代后只有卡片需要展开，仍保留的 td 保持 nowrap + ellipsis（§4.4） */
+  td .truncate[title],
+  .gtable .truncate[title] {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 纯图标小按钮在触摸设备上补足 44px 命中区 */
+  button[class*="w-8"][class*="h-8"],
+  button[class*="w-7"][class*="h-7"],
+  button[class*="w-5"][class*="h-5"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* NovelCrawler 用 @apply 生成尺寸的图标按钮（class 名不含尺寸） */
+  .task-icon-btn,
+  .novel-card-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* 触摸底座（视觉规范 §6.2 / 交互规范 §6.1）：干掉点击灰块，
+     可点元素禁双击缩放；滚动容器不设 touch-action。 */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  a,
+  [role="button"],
+  .g-touch-target {
+    touch-action: manipulation;
+  }
+  input,
+  textarea {
+    touch-action: auto;
+  }
+
+  /* 做法②：视觉尺寸不变，伪元素把命中盒撑到 44×44 */
+  .g-touch-expand {
+    position: relative;
+  }
+  .g-touch-expand::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+
+  /* 安全区工具类 */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  /* 弹层打开时锁真实滚动容器 <main>，解锁后 scrollTop 原样保留 */
+  html.g-overlay-open main {
+    overflow: hidden;
+  }
+
+  /* GSelectionBar 出现时给 <main> 让位，末条记录不被动作条盖住 */
+  main {
+    padding-bottom: var(--g-selection-bar-space, 0px);
+  }
+}
+
+/* 交互规范 §7.1：四处「拖拽文件到此处」在触屏只留「点击选择」。
+   用 hover/pointer 特性判断而非 UA；鼠标设备文案完全不变。 */
+.desktop-only-hint {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-only-hint {
+    display: inline;
+  }
+}

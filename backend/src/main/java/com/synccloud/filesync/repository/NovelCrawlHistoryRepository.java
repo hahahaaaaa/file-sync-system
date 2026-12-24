@@ -16,5 +16,12 @@ public interface NovelCrawlHistoryRepository extends JpaRepository<NovelCrawlHis
 
     Page<NovelCrawlHistory> findBySource(String source, Pageable pageable);
 
+    /**
+     * 阅读记录节流：同一本书 10 分钟内只写一条历史，
+     * 否则阅读器每 5 秒保存一次进度会把历史记录刷满。
+     */
+    boolean existsBySourceAndArticleIdAndOperationTimeAfter(
+            String source, Long articleId, LocalDateTime after);
+
     void deleteByOperationTimeBefore(LocalDateTime before);
 }

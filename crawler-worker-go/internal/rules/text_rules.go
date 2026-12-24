@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -8,6 +9,7 @@ import (
 )
 
 type ReplaceRule struct {
+	Literal, Staged      bool
 	Name                 string
 	Pattern              string
 	Replacement          string
@@ -46,6 +48,17 @@ func ParseReplaceRules(items []map[string]any) []ReplaceRule {
 			Pattern:     pattern,
 			Replacement: firstString(item, "replacement"),
 		}
+		rule.Staged = firstString(item, "effectiveStage") != ""
+		if rule.Staged {
+			rule.Pattern, _ = item["pattern"].(string)
+			rule.Replacement, _ = item["replacement"].(string)
+			pattern = rule.Pattern
+			if !boolRuleValue(item, "isRegex", true) {
+				rule.Literal = true
+				result = append(result, rule)
+				continue
+			}
+		}
 		if compiled, err := regexp.Compile(pattern); err == nil {
 			rule.Compiled = compiled
 			result = append(result, rule)
@@ -54,6 +67,8 @@ func ParseReplaceRules(items []map[string]any) []ReplaceRule {
 		if isCommonParagraphSplitRule(pattern) {
 			rule.CommonParagraphSplit = true
 			result = append(result, rule)
+		} else {
+			log.Printf("unsupported replacement rule id=%v", item["id"])
 		}
 	}
 	return result
@@ -62,7 +77,7 @@ func ParseReplaceRules(items []map[string]any) []ReplaceRule {
 func ParseTocRules(items []map[string]any) []TocRule {
 	sorted := append([]map[string]any(nil), items...)
 	sort.SliceStable(sorted, func(i, j int) bool {
-		return intRuleValue(sorted[i], "serialNumber", intRuleValue(sorted[i], "order", 0)) < intRuleValue(sorted[j], "serialNumber", intRuleValue(sorted[j], "order", 0))
+		return intRuleValue(sorted[i], "order", intRuleValue(sorted[i], "serialNumber", 0)) < intRuleValue(sorted[j], "order", intRuleValue(sorted[j], "serialNumber", 0))
 	})
 	result := make([]TocRule, 0)
 	for _, item := range sorted {
@@ -89,10 +104,42 @@ func ParseTocRules(items []map[string]any) []TocRule {
 	return result
 }
 
+var marker = regexp.MustCompile("(?m)^[\\t 　]*(?:\\[插图\\]|【插图】)[\\t 　]*\\r?$")
+
 func ApplyReplaceRules(text string, rules []ReplaceRule) string {
+	if len(rules) == 0 || !rules[0].Staged || !strings.Contains(text, "插图") {
+		return replaceBlock(text, rules)
+	}
+	var out strings.Builder
+	start := 0
+	for _, span := range marker.FindAllStringIndex(text, -1) {
+		left, right := span[0], span[1]
+		if left > start && text[left-1] == '\n' {
+			left--
+			if left > start && text[left-1] == '\r' {
+				left--
+			}
+		}
+		if right < len(text) && text[right] == '\n' {
+			right++
+		}
+		out.WriteString(replaceBlock(text[start:left], rules))
+		out.WriteString(text[left:right])
+		start = right
+	}
+	out.WriteString(replaceBlock(text[start:], rules))
+	return out.String()
+}
+
+func replaceBlock(text string, rules []ReplaceRule) string {
+	if text == "" {
+		return ""
+	}
 	result := text
 	for _, rule := range rules {
 		switch {
+		case rule.Literal:
+			result = strings.ReplaceAll(result, rule.Pattern, rule.Replacement)
 		case rule.Compiled != nil:
 			result = rule.Compiled.ReplaceAllString(result, rule.Replacement)
 		case rule.CommonParagraphSplit:

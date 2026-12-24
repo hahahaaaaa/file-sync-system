@@ -41,16 +41,19 @@ public class Cloud115DownloadClient {
      * 获取文件下载地址和115返回的文件元数据。
      */
     public CloudFileDownloadUrlDTO getDownloadUrlInfo(String pickCode) throws Exception {
-        log.info("获取文件下载地址, pickCode: {}", pickCode);
+        return getDownloadUrlInfo(pickCode, null);
+    }
+
+    private CloudFileDownloadUrlDTO getDownloadUrlInfo(String pickCode, String targetAccountId) throws Exception {
 
         Map<String, String> data = new HashMap<>();
         data.put("pick_code", pickCode);
 
-        JsonNode response = baseClient.makeApiRequest("POST", "/open/ufile/downurl", null, data);
+        JsonNode response = baseClient.makeApiRequest("POST", "/open/ufile/downurl", null, data, false, targetAccountId);
 
         CloudFileDownloadUrlDTO info = extractDownurlInfo(response);
         if (info == null || info.getDownloadUrl() == null || info.getDownloadUrl().isBlank()) {
-            log.warn("获取下载地址为空, pickCode={}, 响应: {}", pickCode, response);
+            log.warn("115 未返回文件下载地址");
             return null;
         }
         if (info.getPickCode() == null || info.getPickCode().isBlank()) {
@@ -64,6 +67,12 @@ public class Cloud115DownloadClient {
      */
     public InputStream getDownloadStream(String pickCode) throws Exception {
         return getDownloadStream(pickCode, null, null);
+    }
+
+    public InputStream getDownloadStream(String pickCode, String targetAccountId) throws Exception {
+        var info = getDownloadUrlInfo(pickCode, targetAccountId);
+        if (info == null) throw new java.io.IOException("115 未返回文件下载地址");
+        return baseClient.sendDownloadRequest(info.getDownloadUrl(), null);
     }
 
     /**

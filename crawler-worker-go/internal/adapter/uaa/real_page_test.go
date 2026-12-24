@@ -119,10 +119,11 @@ func TestRealPageChapterParsesContent(t *testing.T) {
 
 func readUAARealPage(t *testing.T, name string) string {
 	t.Helper()
-	path := filepath.Join("..", "..", "..", "..", "md", "真实页面", "uaa", name)
+	path := filepath.Join("..", "..", "..", "..", ".tmp", "真实页面", "uaa", name)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read real page %s: %v", path, err)
+		// 真实页面留档不进版本库，缺失时跳过，避免在干净检出上必然失败。
+		t.Skipf("real page fixture missing: %s", path)
 	}
 	return string(data)
 }

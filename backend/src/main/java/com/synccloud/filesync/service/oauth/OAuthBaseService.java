@@ -69,7 +69,7 @@ public class OAuthBaseService {
             Optional<OAuthToken> byId = tokenRepository.findById(dbId);
             if (byId.isPresent()) {
                 OAuthToken token = byId.get();
-                if (!token.isActive()) {
+                if (!token.isActive() && !token.needs115Reauth()) {
                     log.info("自动激活令牌：dbId={}, accountId={}", dbId, token.getAccountId());
                     token.setActive(true);
                     tokenRepository.save(token);
@@ -144,6 +144,9 @@ public class OAuthBaseService {
         List<OAuthToken> changed = new java.util.ArrayList<>();
         for (OAuthToken t : tokens) {
             boolean shouldActive = normalizedAccountId != null && normalizedAccountId.equals(t.getAccountId());
+            if (shouldActive && t.needs115Reauth()) {
+                throw new IllegalArgumentException("115 账号需要重新授权");
+            }
             if (t.isActive() != shouldActive) {
                 t.setActive(shouldActive);
                 changed.add(t);

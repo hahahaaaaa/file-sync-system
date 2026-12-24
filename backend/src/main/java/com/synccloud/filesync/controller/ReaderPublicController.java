@@ -4,17 +4,24 @@ import com.synccloud.filesync.dto.ApiResponse;
 import com.synccloud.filesync.dto.NovelArticleDetailDTO;
 import com.synccloud.filesync.dto.NovelChapterSummaryDTO;
 import com.synccloud.filesync.entity.NovelChapter;
+import com.synccloud.filesync.media.ImageObjectKey;
+import com.synccloud.filesync.media.MediaObjectResolver;
 import com.synccloud.filesync.service.NovelArticleService;
+import com.synccloud.filesync.service.NovelCoverService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +36,36 @@ import java.util.Map;
 public class ReaderPublicController {
 
     private final NovelArticleService articleService;
+    private final NovelCoverService coverService;
+    private final MediaObjectResolver mediaObjectResolver;
+
+    private String chapterHtml(NovelChapter chapter, HttpServletRequest req) {
+        String html = chapter.getContentHtml();
+        if (html != null && !html.isBlank()) {
+            return html;
+        }
+        List<ImageObjectKey> keys = mediaObjectResolver.parseKeys(chapter.getImageObjectKeys());
+        String text = chapter.getContentText() == null ? "" : chapter.getContentText();
+        if (text.isBlank() && keys.isEmpty()) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (String paragraph : text.split("\\R{2,}")) {
+            String value = paragraph.trim();
+            if (!value.isEmpty()) {
+                builder.append("<p>").append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                        .append("</p>");
+            }
+        }
+        String prefix = baseUrl(req).replace("/public/reader", "/media/object?key=");
+        for (ImageObjectKey key : keys) {
+            if (key.objectKey() == null || key.objectKey().isBlank()) continue;
+            builder.append("<p><img src=\"").append(prefix)
+                    .append(java.net.URLEncoder.encode(key.objectKey(), java.nio.charset.StandardCharsets.UTF_8))
+                    .append("\"/></p>");
+        }
+        return builder.toString();
+    }
 
     private String baseUrl(HttpServletRequest req) {
         String scheme = req.getScheme();
@@ -71,9 +108,10 @@ public class ReaderPublicController {
                             "latestChapterTitle", detail.getLatestChapter() != null
                                     ? detail.getLatestChapter().getTitle() : "",
                             "bookUrl", base + "/novels/" + id + "/info",
-                            "coverUrl", detail.getCoverBase64() != null
-                                    ? base + "/novels/" + id + "/cover"
-                                    : (detail.getCoverUrl() != null ? detail.getCoverUrl() : ""),
+                            // 只要有可能拿到封面就走字节端点：端点会对未回填的存量按 cover_url 懒下载写回，
+                            // 避免把可能被防盗链拦的外链直接交给 Reader。
+                            "coverUrl", (detail.getCoverBase64() != null || detail.getCoverUrl() != null)
+                                    ? base + "/novels/" + id + "/cover" : "",
                             "wordCount", detail.getWordCount() != null ? detail.getWordCount().toString() : ""
                     );
                 })
@@ -96,9 +134,8 @@ public class ReaderPublicController {
                         ? detail.getLatestChapter().getTitle() : "",
                 "wordCount", detail.getWordCount() != null ? detail.getWordCount().toString() : "",
                 "tocUrl", base + "/novels/" + id + "/toc",
-                "coverUrl", detail.getCoverBase64() != null
-                        ? base + "/novels/" + id + "/cover"
-                        : (detail.getCoverUrl() != null ? detail.getCoverUrl() : "")
+                "coverUrl", (detail.getCoverBase64() != null || detail.getCoverUrl() != null)
+                        ? base + "/novels/" + id + "/cover" : ""
         );
     }
 
@@ -120,25 +157,29 @@ public class ReaderPublicController {
 
     @GetMapping("/novels/{articleId}/chapters/{chapterId}")
     public Map<String, String> chapter(@PathVariable Long articleId,
-                                        @PathVariable Long chapterId) {
+                                        @PathVariable Long chapterId,
+                                        HttpServletRequest req) {
         NovelChapter chapter = articleService.getChapter(articleId, chapterId);
         return Map.of(
                 "title", chapter.getTitle() != null ? chapter.getTitle() : "",
-                "content", chapter.getContentText() != null ? chapter.getContentText() : ""
+                "content", chapter.getContentText() != null ? chapter.getContentText() : "",
+                // content_html 可能已整体迁移到对象存储：缺失时按文本 + object key 重建一份，
+                // 保证外部书源把正文规则指向 contentHtml 时不会拿到空串。
+                "contentHtml", chapterHtml(chapter, req)
         );
     }
 
+    /**
+     * 书源封面：直接输出图片字节，与 /api/novels/{id}/cover 同一份数据。
+     * 旧实现返回 {type,src} JSON，Reader 把 coverUrl 当图片加载会失败，这里改为真实图片响应。
+     */
     @GetMapping("/novels/{articleId}/cover")
-    public Map<String, String> cover(@PathVariable Long articleId) {
-        NovelArticleDetailDTO detail = articleService.getDetail(articleId);
-        if (detail.getCoverBase64() != null) {
-            String mime = detail.getCoverMimeType() != null ? detail.getCoverMimeType() : "image/jpeg";
-            String src = detail.getCoverBase64().startsWith("data:")
-                    ? detail.getCoverBase64()
-                    : "data:" + mime + ";base64," + detail.getCoverBase64();
-            return Map.of("type", "dataUrl", "src", src);
-        }
-        return Map.of("type", "url", "src",
-                detail.getCoverUrl() != null ? detail.getCoverUrl() : "");
+    public ResponseEntity<byte[]> cover(@PathVariable Long articleId) {
+        return coverService.loadCover(articleId)
+                .map(payload -> ResponseEntity.ok()
+                        .contentType(MediaType.parseMediaType(payload.contentType()))
+                        .cacheControl(CacheControl.maxAge(Duration.ofDays(7)))
+                        .body(payload.bytes()))
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 }

@@ -1,471 +1,559 @@
 <template>
-  <div class="page-container emby-tools-page">
-    <!-- Page Header with Hero Style -->
-    <div class="page-header">
-      <div class="header-text">
-        <h1 class="display-hero">Emby 工具</h1>
-        <span class="body-small">媒体库管理与刮削工具</span>
-      </div>
+  <div class="space-y-6">
+    <!-- 页头 -->
+    <div>
+      <h1 class="text-2xl font-semibold tracking-heading text-gray-900">Emby 工具</h1>
+      <p class="text-sm text-gray-500 mt-1">媒体库管理与刮削工具</p>
     </div>
 
     <!-- 顶部配置区域 -->
-    <div class="vercel-card section-header-card">
-      <div class="vercel-card-header">
-        <div class="header-title">
-          <div class="icon-wrapper">
-            <LucideIcon name="Settings" size="20" />
+    <div class="g-card p-5 space-y-4">
+      <div class="flex items-center justify-between flex-wrap gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-md bg-info-light text-link flex items-center justify-center shrink-0">
+            <Settings :size="20" />
           </div>
-          <span class="card-title" style="font-size: 1rem;">Emby 工具配置</span>
+          <span class="text-base font-semibold tracking-tight16 text-gray-900">Emby 工具配置</span>
         </div>
-        <div class="header-actions">
-          <el-button @click="loadUsers" :loading="loadingUsers" :disabled="!form.embyAccountId || embyAccountOffline">
-            <LucideIcon name="Users" size="16" style="margin-right: 6px" /> 加载用户
-          </el-button>
-          <el-button @click="loadLibraries" :loading="loadingLibraries" :disabled="!canLoadLibraries">
-            <LucideIcon name="FolderOpen" size="16" style="margin-right: 6px" /> 加载媒体库
-          </el-button>
+        <div class="flex items-center gap-2 flex-wrap">
+          <GButton icon="Users" @click="loadUsers" :loading="loadingUsers" :disabled="!form.embyAccountId || embyAccountOffline">加载用户</GButton>
+          <GButton icon="FolderOpen" @click="loadLibraries" :loading="loadingLibraries" :disabled="!canLoadLibraries">加载媒体库</GButton>
         </div>
       </div>
-      <div class="vercel-card-body">
-        <el-form :model="form" label-position="top">
-          <el-row :gutter="20">
-            <el-col :span="12">
-              <el-form-item label="Emby账号">
-                <el-select v-model="form.embyAccountId" filterable style="width: 100%" :loading="loadingAccounts" @change="handleAccountChange">
-                  <el-option v-for="a in embyAccounts" :key="a.id" :label="a.name" :value="a.id" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="用户">
-                <el-select v-model="form.userId" filterable style="width: 100%" :disabled="users.length === 0">
-                  <el-option v-for="u in users" :key="u.id" :label="u.name || u.id" :value="u.id" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="媒体库(可选)">
-                <el-select v-model="form.libraryId" filterable clearable style="width: 100%" :disabled="libraries.length === 0">
-                  <el-option v-for="l in libraries" :key="l.id" :label="l.name || l.id" :value="l.id" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="类型">
-                <el-input v-model="form.includeItemTypes" placeholder="Movie,Series,Episode" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="排除路径包含">
-                <el-input v-model="form.excludePathContains" placeholder="例如: a-动漫" clearable />
-              </el-form-item>
-            </el-col>
-          </el-row>
-        </el-form>
 
-        <el-alert
-          v-if="embyAccountOffline"
-          type="error"
-          :closable="false"
-          style="margin-top: var(--space-4);"
-          :title="`当前Emby账号不可用：${selectedEmbyAccount?.name || selectedEmbyAccount?.id || ''}`"
-        >
-          <template #default>
-            <div v-if="selectedEmbyAccount?.errorMessage">{{ selectedEmbyAccount.errorMessage }}</div>
-            <div v-else>账号状态为离线，请检查地址/API Key，或在系统设置中等待探测恢复。</div>
-          </template>
-        </el-alert>
+      <div class="g-form-grid">
+        <div>
+          <label class="g-label">Emby账号</label>
+          <GSelect
+            v-model="form.embyAccountId"
+            :options="embyAccounts.map((a) => ({ label: a.name, value: a.id }))"
+            @change="handleAccountChange"
+          />
+        </div>
+        <div>
+          <label class="g-label">用户</label>
+          <GSelect
+            v-model="form.userId"
+            :options="users.map((u) => ({ label: u.name || u.id, value: u.id }))"
+            :disabled="users.length === 0"
+          />
+        </div>
+        <div>
+          <label class="g-label">媒体库(可选)</label>
+          <GSelect
+            v-model="form.libraryId"
+            :options="libraries.map((l) => ({ label: l.name || l.id, value: l.id }))"
+            clearable
+            :disabled="libraries.length === 0"
+          />
+        </div>
+        <div>
+          <label class="g-label">类型</label>
+          <GInput v-model="form.includeItemTypes" placeholder="Movie,Series,Episode" />
+        </div>
+        <div>
+          <label class="g-label">排除路径包含</label>
+          <GInput v-model="form.excludePathContains" placeholder="例如: a-动漫" clearable />
+        </div>
       </div>
+
+      <GAlert
+        v-if="embyAccountOffline"
+        type="error"
+        :title="`当前Emby账号不可用：${selectedEmbyAccount?.name || selectedEmbyAccount?.id || ''}`"
+      >
+        <div v-if="selectedEmbyAccount?.errorMessage">{{ selectedEmbyAccount.errorMessage }}</div>
+        <div v-else>账号状态为离线，请检查地址/API Key，或在系统设置中等待探测恢复。</div>
+      </GAlert>
     </div>
 
     <!-- Tab 区域 -->
-    <div class="vercel-card section-card">
-      <el-tabs v-model="activeTab" class="action-tabs">
-        <el-tab-pane label="重复检测" name="duplicates">
-          <!-- Tab Actions 栏 -->
-          <div class="tab-actions-bar">
-            <div class="actions-left">
-              <el-button type="primary" @click="searchDuplicates" :loading="loadingDuplicates" :disabled="!canSearch">
-                <LucideIcon name="Search" size="16" style="margin-right: 6px" /> 查询重复
-              </el-button>
-              <el-button class="btn-warning-light" @click="openBatchScrapeFromDuplicates" :disabled="!canSearch || displayDuplicateGroups.length === 0">
-                <LucideIcon name="Pencil" size="16" style="margin-right: 6px" /> 批量指定刮削名
-              </el-button>
-              <el-button @click="clearSavedDuplicates" :disabled="duplicateGroups.length === 0 && dupTotal === 0">
-                <LucideIcon name="Trash2" size="16" style="margin-right: 6px" /> 清空结果
-              </el-button>
+    <div class="g-card p-5">
+      <GTabs
+        v-model="activeTab"
+        :tabs="[
+          { label: '重复检测', name: 'duplicates' },
+          { label: '名称路径校验', name: 'namePath' },
+          { label: '刮削任务', name: 'scrapeTasks' },
+          { label: '手动刮削', name: 'manualScrape' }
+        ]"
+      >
+        <!-- 重复检测 -->
+        <div v-show="activeTab === 'duplicates'">
+          <div class="flex items-center justify-between flex-wrap gap-3 pb-4 mb-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+            <div class="flex items-center gap-2 flex-wrap">
+              <GButton type="primary" icon="Search" @click="searchDuplicates" :loading="loadingDuplicates" :disabled="!canSearch">查询重复</GButton>
+              <GButton icon="Pencil" @click="openBatchScrapeFromDuplicates" :disabled="!canSearch || displayDuplicateGroups.length === 0">批量指定刮削名</GButton>
+              <GButton icon="Trash2" @click="clearSavedDuplicates" :disabled="duplicateGroups.length === 0 && dupTotal === 0">清空结果</GButton>
             </div>
-            <div class="actions-right">
-              <el-switch v-model="hideWhitelistedDuplicates" active-text="隐藏白名单" />
-              <el-button size="small" @click="loadWhitelist" :loading="loadingWhitelist">
-                <LucideIcon name="RefreshCw" size="14" style="margin-right: 4px" /> 刷新白名单
-              </el-button>
+            <div class="flex items-center gap-3 flex-wrap">
+              <div class="flex items-center gap-2">
+                <GSwitch v-model="hideWhitelistedDuplicates" />
+                <span class="text-sm text-gray-600">隐藏白名单</span>
+              </div>
+              <GButton size="small" icon="RefreshCw" @click="loadWhitelist" :loading="loadingWhitelist">刷新白名单</GButton>
             </div>
           </div>
 
           <!-- 重复检测列表 -->
-          <div class="data-card-group" v-loading="loadingDuplicates">
-            <div v-if="displayDuplicateGroups.length === 0 && !loadingDuplicates" class="empty-state-enhanced">
-              <div class="empty-icon">
-                <LucideIcon name="FileSearch" size="32" />
+          <div class="relative space-y-4">
+            <div v-if="displayDuplicateGroups.length === 0 && !loadingDuplicates" class="flex flex-col items-center justify-center py-16 text-center">
+              <div class="w-16 h-16 rounded-lg bg-info-light text-link flex items-center justify-center mb-4">
+                <FileSearch :size="32" />
               </div>
-              <div class="empty-title">暂无重复项目</div>
-              <div class="empty-description">点击"查询重复"按钮开始检测</div>
+              <div class="text-lg font-semibold text-gray-900 mb-1">暂无重复项目</div>
+              <div class="text-sm text-gray-500">点击"查询重复"按钮开始检测</div>
             </div>
-            
-            <div v-for="group in displayDuplicateGroups" :key="group.name" class="data-card">
-              <div class="data-card__header" @click="toggleDuplicateGroup(group)">
-                <div class="header-main">
-                  <div class="expand-icon" :class="{ expanded: expandedDuplicateGroups[group.name] }">
-                    <LucideIcon name="ChevronRight" size="18" />
-                  </div>
-                  <span class="title">{{ group.name }}</span>
-                  <el-tag type="danger" size="small" effect="plain" class="badge">{{ group.count }} 个重复</el-tag>
-                </div>
-                <div class="header-actions" @click.stop>
-                  <el-button type="success" size="small" :disabled="!group.items || group.items.length === 0" @click.stop="addGroupToWhitelist(group)">
-                    加入白名单
-                  </el-button>
-                  <el-button 
-                    class="btn-danger-light" 
-                    size="small" 
-                    :disabled="!keepSelection[group.name]"
-                    @click.stop="deleteOthers(group)"
+
+            <div v-for="group in displayDuplicateGroups" :key="group.name" class="g-card overflow-hidden">
+              <div
+                class="flex items-center justify-between gap-3 px-5 py-4 bg-gray-50 cursor-pointer hover:bg-gray-100 transition-colors shadow-[0_1px_0_0_rgba(0,0,0,0.08)] max-md:flex-col max-md:items-start"
+                @click="toggleDuplicateGroup(group)"
+              >
+                <div class="flex items-center gap-3 flex-1 min-w-0">
+                  <span
+                    class="w-6 h-6 flex items-center justify-center text-gray-500 transition-transform duration-150 shrink-0"
+                    :class="{ 'rotate-90': expandedDuplicateGroups[group.name] }"
                   >
-                    删除其余
-                  </el-button>
+                    <ChevronRight :size="18" />
+                  </span>
+                  <span class="font-semibold text-gray-900 truncate">{{ group.name }}</span>
+                  <GTag type="danger" class="shrink-0">{{ group.count }} 个重复</GTag>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 max-md:w-full max-md:justify-end" @click.stop>
+                  <GButton size="small" :disabled="!group.items || group.items.length === 0" @click.stop="addGroupToWhitelist(group)">加入白名单</GButton>
+                  <GButton size="small" type="danger" :disabled="!keepSelection[group.name]" @click.stop="deleteOthers(group)">删除其余</GButton>
                 </div>
               </div>
-              
-              <div v-show="expandedDuplicateGroups[group.name]" class="data-card__body">
-                <div 
-                  v-for="item in group.items" 
-                  :key="item.id" 
-                  class="data-card__item"
-                  :class="{ selected: keepSelection[group.name] === item.id }"
+
+              <div v-show="expandedDuplicateGroups[group.name]" class="p-4 space-y-2">
+                <div
+                  v-for="item in group.items"
+                  :key="item.id"
+                  class="group flex items-start gap-3 px-4 py-3 rounded-sm cursor-pointer transition-colors max-md:flex-col"
+                  :class="keepSelection[group.name] === item.id ? 'bg-info-light/60 shadow-[0_0_0_1px_rgba(0,114,245,0.2)]' : 'hover:bg-gray-50'"
                   @click="keepSelection[group.name] = item.id"
                 >
-                  <div class="item-radio">
-                    <el-radio 
-                      v-model="keepSelection[group.name]" 
-                      :label="item.id" 
-                      @click.stop
-                    >
-                      <span class="radio-label">保留</span>
-                    </el-radio>
+                  <div class="pt-0.5" @click.stop>
+                    <GRadioGroup v-model="keepSelection[group.name]">
+                      <GRadio :value="item.id" label="保留" />
+                    </GRadioGroup>
                   </div>
-                  
-                  <div class="item-content">
-                    <div class="content-row main">
-                      <el-tag size="small" :type="item.type === 'Movie' ? '' : 'success'">{{ item.type }}</el-tag>
-                      <span class="name">{{ item.name }}</span>
-                      <el-tag v-if="item.officialRating" size="small" type="info" effect="plain">{{ item.officialRating }}</el-tag>
+
+                  <div class="flex-1 min-w-0 space-y-1">
+                    <div class="flex items-center gap-2">
+                      <GTag :type="item.type === 'Movie' ? 'blue' : 'success'">{{ item.type }}</GTag>
+                      <span class="font-medium text-gray-900 truncate">{{ item.name }}</span>
+                      <GTag v-if="item.officialRating" type="info">{{ item.officialRating }}</GTag>
                     </div>
-                    
-                    <div class="content-row meta">
+
+                    <div class="flex items-center gap-2 text-xs text-gray-500">
                       <span>ID: {{ item.id }}</span>
-                      <el-divider direction="vertical" />
+                      <span class="text-gray-300">|</span>
                       <span>大小: {{ formatSize(item.size) }}</span>
                     </div>
-                    
-                    <div class="content-row path">
-                      <LucideIcon name="FolderOpen" size="14" />
-                      <span class="path-text">{{ item.path }}</span>
+
+                    <div class="flex items-center gap-1.5 text-[13px] text-gray-500">
+                      <FolderOpen :size="14" class="shrink-0" />
+                      <span class="truncate">{{ item.path }}</span>
                     </div>
                   </div>
-                  
-                  <div class="item-actions">
-                    <el-button size="small" @click.stop="openScrapeDialog(item)">
-                      <LucideIcon name="Pencil" size="14" /> 指定刮削名
-                    </el-button>
-                    <el-button size="small" type="success" @click.stop="addItemToWhitelist(item, group)">
-                      加入白名单
-                    </el-button>
+
+                  <div class="flex items-center gap-2 shrink-0 opacity-0 group-hover:opacity-100 max-md:opacity-100 max-md:w-full max-md:justify-end transition-opacity">
+                    <GButton size="small" icon="Pencil" @click.stop="openScrapeDialog(item)">指定刮削名</GButton>
+                    <GButton size="small" @click.stop="addItemToWhitelist(item, group)">加入白名单</GButton>
                   </div>
                 </div>
               </div>
             </div>
+
+            <div v-if="loadingDuplicates" class="absolute inset-0 z-10 flex items-center justify-center bg-white/70 min-h-[120px]">
+              <GSpin text="加载中..." />
+            </div>
           </div>
 
-          <div class="pagination">
-            <el-pagination
-              v-model:current-page="dupPage"
+          <div class="flex items-center justify-end gap-3 flex-wrap mt-5">
+            <GSelect
+              v-model="dupPageSize"
+              size="small"
+              class="w-[110px]"
+              :options="[
+                { label: '10 条/页', value: 10 },
+                { label: '20 条/页', value: 20 },
+                { label: '50 条/页', value: 50 }
+              ]"
+              @change="onDupSizeChange"
+            />
+            <GPagination
+              v-model="dupPage"
               v-model:page-size="dupPageSize"
-              :page-sizes="[10, 20, 50]"
               :total="dupTotal"
-              layout="total, sizes, prev, pager, next, jumper"
-              @current-change="searchDuplicates"
-              @size-change="onDupSizeChange"
+              layout="total, prev, pager, next"
+              @change="searchDuplicates"
             />
           </div>
-        </el-tab-pane>
+        </div>
 
-        <el-tab-pane label="名称路径校验" name="namePath">
-          <div class="tab-actions-bar">
-            <div class="actions-left">
-              <el-button type="primary" @click="searchNamePath" :loading="loadingNamePath" :disabled="!canSearch">
-                <LucideIcon name="Search" size="16" style="margin-right: 6px" /> 查询
-              </el-button>
-              <el-button type="warning" @click="openBatchScrapeFromNamePath" :disabled="!canSearch || displayNamePathRows.length === 0">
-                <LucideIcon name="Pencil" size="16" style="margin-right: 6px" /> 批量指定刮削名
-              </el-button>
-              <el-button size="small" @click="loadWhitelist" :loading="loadingWhitelist">
-                <LucideIcon name="RefreshCw" size="14" style="margin-right: 4px" /> 刷新白名单
-              </el-button>
-              <el-button @click="exportNamePath" :disabled="!canSearch">
-                <LucideIcon name="Download" size="16" style="margin-right: 6px" /> 导出CSV
-              </el-button>
+        <!-- 名称路径校验 -->
+        <div v-show="activeTab === 'namePath'">
+          <div class="flex items-center justify-between flex-wrap gap-3 pb-4 mb-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+            <div class="flex items-center gap-2 flex-wrap">
+              <GButton type="primary" icon="Search" @click="searchNamePath" :loading="loadingNamePath" :disabled="!canSearch">查询</GButton>
+              <GButton icon="Pencil" @click="openBatchScrapeFromNamePath" :disabled="!canSearch || displayNamePathRows.length === 0">批量指定刮削名</GButton>
+              <GButton size="small" icon="RefreshCw" @click="loadWhitelist" :loading="loadingWhitelist">刷新白名单</GButton>
+              <GButton icon="Download" @click="exportNamePath" :disabled="!canSearch">导出CSV</GButton>
             </div>
-            <div class="actions-right">
-              <el-switch v-model="onlyMismatch" active-text="仅显示不匹配" />
-              <el-switch v-model="hideWhitelistedNamePath" active-text="隐藏白名单" />
+            <div class="flex items-center gap-4 flex-wrap">
+              <div class="flex items-center gap-2">
+                <GSwitch v-model="onlyMismatch" />
+                <span class="text-sm text-gray-600">仅显示不匹配</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <GSwitch v-model="hideWhitelistedNamePath" />
+                <span class="text-sm text-gray-600">隐藏白名单</span>
+              </div>
             </div>
           </div>
 
-          <el-table :data="displayNamePathRows" style="width: 100%" v-loading="loadingNamePath">
-            <el-table-column prop="type" label="类型" width="110" />
-            <el-table-column prop="name" label="名称" min-width="220" show-overflow-tooltip />
-            <el-table-column prop="nameFirstPart" label="名称首段" width="160" show-overflow-tooltip />
-            <el-table-column prop="path" label="路径" min-width="420" show-overflow-tooltip />
-            <el-table-column prop="match" label="匹配" width="90">
-              <template #default="{ row }">
-                <el-tag :type="row.match ? 'success' : 'danger'">{{ row.match ? '是' : '否' }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="200" fixed="right">
-              <template #default="{ row }">
-                <el-button size="small" @click.stop="openScrapeDialog(row)">指定刮削名</el-button>
-                <el-button size="small" type="success" @click.stop="addItemToWhitelist(row, { name: '名称路径校验' })">加入白名单</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+          <GTable
+            card-on-mobile
+            :data="displayNamePathRows"
+            :columns="[
+              { key: 'type', label: '类型', width: '110px' },
+              { key: 'name', label: '名称', slot: 'name', cardPriority: 'primary' },
+              { key: 'nameFirstPart', label: '名称首段', width: '160px', slot: 'nameFirstPart' },
+              { key: 'path', label: '路径', slot: 'path' },
+              { key: 'match', label: '匹配', width: '90px', slot: 'match' },
+              { key: 'ops', label: '操作', width: '220px', slot: 'ops' }
+            ]"
+            :loading="loadingNamePath"
+          >
+            <template #cell-name="{ row }">
+              <span class="block max-w-[240px] truncate" :title="row.name">{{ row.name }}</span>
+            </template>
+            <template #cell-nameFirstPart="{ row }">
+              <span class="block max-w-[150px] truncate" :title="row.nameFirstPart">{{ row.nameFirstPart }}</span>
+            </template>
+            <template #cell-path="{ row }">
+              <span class="block max-w-[380px] truncate" :title="row.path">{{ row.path }}</span>
+            </template>
+            <template #cell-match="{ row }">
+              <GTag :type="row.match ? 'success' : 'danger'">{{ row.match ? '是' : '否' }}</GTag>
+            </template>
+            <template #cell-ops="{ row }">
+              <div class="flex items-center gap-2 flex-wrap">
+                <GButton size="small" @click.stop="openScrapeDialog(row)">指定刮削名</GButton>
+                <GButton size="small" @click.stop="addItemToWhitelist(row, { name: '名称路径校验' })">加入白名单</GButton>
+              </div>
+            </template>
+          </GTable>
 
-          <div class="pagination">
-            <el-pagination
-              v-model:current-page="npPage"
+          <div class="flex items-center justify-end gap-3 flex-wrap mt-5">
+            <GSelect
+              v-model="npPageSize"
+              size="small"
+              class="w-[110px]"
+              :options="[
+                { label: '10 条/页', value: 10 },
+                { label: '20 条/页', value: 20 },
+                { label: '50 条/页', value: 50 },
+                { label: '100 条/页', value: 100 }
+              ]"
+              @change="onNpSizeChange"
+            />
+            <GPagination
+              v-model="npPage"
               v-model:page-size="npPageSize"
-              :page-sizes="[10, 20, 50, 100]"
               :total="npTotal"
-              layout="total, sizes, prev, pager, next, jumper"
-              @current-change="searchNamePath"
-              @size-change="onNpSizeChange"
+              layout="total, prev, pager, next"
+              @change="searchNamePath"
             />
           </div>
-        </el-tab-pane>
-        
-        <el-tab-pane label="刮削任务" name="scrapeTasks">
-          <div class="tab-actions-bar">
-            <div class="actions-left">
-              <el-button @click="loadScrapeTasks" :loading="loadingScrapeTasks">
-                <LucideIcon name="RefreshCw" size="16" style="margin-right: 6px" /> 刷新
-              </el-button>
+        </div>
+
+        <!-- 刮削任务 -->
+        <div v-show="activeTab === 'scrapeTasks'">
+          <div class="flex items-center justify-between flex-wrap gap-3 pb-4 mb-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+            <div class="flex items-center gap-2 flex-wrap">
+              <GButton icon="RefreshCw" @click="loadScrapeTasks" :loading="loadingScrapeTasks">刷新</GButton>
             </div>
           </div>
-          <el-table :data="scrapeTasks" size="small" style="width: 100%" v-loading="loadingScrapeTasks">
-            <el-table-column label="时间" width="180">
-              <template #default="{ row }">
-                {{ formatTime(row.operationTime) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="状态" width="110">
-              <template #default="{ row }">
-                <el-tag :type="scrapeStatusType(row.status)" size="small">{{ scrapeStatusLabel(row.status) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="fileName" label="项目" min-width="200" show-overflow-tooltip />
-            <el-table-column prop="localPath" label="路径" min-width="280" show-overflow-tooltip />
-            <el-table-column prop="errorMessage" label="详情" min-width="220" show-overflow-tooltip />
-          </el-table>
-          <div class="pagination">
-            <el-pagination
-              v-model:current-page="scrapeTaskPage"
+
+          <GTable
+            card-on-mobile
+            :data="scrapeTasks"
+            :columns="[
+              { key: 'operationTime', label: '时间', width: '170px', slot: 'operationTime' },
+              { key: 'status', label: '状态', width: '110px', slot: 'status' },
+              { key: 'fileName', label: '项目', slot: 'fileName', cardPriority: 'primary' },
+              { key: 'localPath', label: '路径', slot: 'localPath' },
+              { key: 'errorMessage', label: '详情', slot: 'errorMessage' }
+            ]"
+            :loading="loadingScrapeTasks"
+          >
+            <template #cell-operationTime="{ row }">
+              {{ formatTime(row.operationTime) }}
+            </template>
+            <template #cell-status="{ row }">
+              <GTag :type="scrapeStatusType(row.status)">{{ scrapeStatusLabel(row.status) }}</GTag>
+            </template>
+            <template #cell-fileName="{ row }">
+              <span class="block max-w-[220px] truncate" :title="row.fileName">{{ row.fileName }}</span>
+            </template>
+            <template #cell-localPath="{ row }">
+              <span class="block max-w-[300px] truncate" :title="row.localPath">{{ row.localPath }}</span>
+            </template>
+            <template #cell-errorMessage="{ row }">
+              <span class="block max-w-[240px] truncate" :title="row.errorMessage">{{ row.errorMessage }}</span>
+            </template>
+          </GTable>
+
+          <div class="flex items-center justify-end gap-3 flex-wrap mt-5">
+            <GSelect
+              v-model="scrapeTaskPageSize"
+              size="small"
+              class="w-[110px]"
+              :options="[
+                { label: '10 条/页', value: 10 },
+                { label: '20 条/页', value: 20 },
+                { label: '50 条/页', value: 50 }
+              ]"
+              @change="onScrapeTaskSizeChange"
+            />
+            <GPagination
+              v-model="scrapeTaskPage"
               v-model:page-size="scrapeTaskPageSize"
-              :page-sizes="[10, 20, 50]"
               :total="scrapeTaskTotal"
-              layout="total, sizes, prev, pager, next, jumper"
-              @current-change="onScrapeTaskPageChange"
-              @size-change="onScrapeTaskSizeChange"
+              layout="total, prev, pager, next"
+              @change="loadScrapeTasks"
             />
           </div>
-        </el-tab-pane>
+        </div>
 
-        <el-tab-pane label="手动刮削" name="manualScrape">
-          <div class="tab-actions-bar">
-            <div class="actions-left">
-              <el-select v-model="scrapeConditions.libraryId" filterable clearable style="width: 200px; margin-right: 12px;" placeholder="选择媒体库">
-                <el-option v-for="l in libraries" :key="l.id" :label="l.name || l.id" :value="l.id" />
-              </el-select>
-              <el-checkbox-group v-model="scrapeConditions.selected" style="margin-right: 12px;">
-                <el-checkbox label="overview">无简介</el-checkbox>
-                <el-checkbox label="poster">无海报</el-checkbox>
-                <el-checkbox label="backdrop">无背景图</el-checkbox>
-                <el-checkbox label="subtitle">无字幕</el-checkbox>
-                <el-checkbox label="name_is_filename">名称=文件名</el-checkbox>
-              </el-checkbox-group>
-              <el-button type="primary" @click="searchUnscraped" :loading="loadingUnscraped" :disabled="!canSearch">
-                <LucideIcon name="Search" size="16" style="margin-right: 6px" /> 查询
-              </el-button>
-            </div>
-            <div class="actions-right">
-              <el-button @click="loadUnscrapedTasks" :disabled="scrapeTaskIds.length === 0">
-                <LucideIcon name="History" size="16" style="margin-right: 6px" /> 查看任务
-              </el-button>
-            </div>
-          </div>
-
-          <div class="tab-actions-bar" style="margin-top: 12px;">
-            <div class="actions-left">
-              <el-checkbox v-model="selectAllUnscraped" @change="toggleSelectAllUnscraped">全选</el-checkbox>
-              <el-button class="btn-warning-light" @click="batchScrapeUnscraped" :disabled="selectedUnscrapedIds.length === 0" :loading="scrapeLoading">
-                <LucideIcon name="Pencil" size="16" style="margin-right: 6px" /> 批量刮削 [{{ selectedUnscrapedIds.length }}]
-              </el-button>
-            </div>
-            <div class="actions-right">
-              <span style="color: var(--gray-500); font-size: 12px;">共 {{ unscrapedTotal }} 条未刮削媒体</span>
-            </div>
-          </div>
-
-          <el-progress v-if="loadingUnscraped && !unscrapedProgress" :percentage="100" :indeterminate="true" :format="formatLoading" style="margin-bottom: 12px;" />
-          
-          <div v-if="unscrapedProgress && unscrapedProgress.status === 'SCANNING'" 
-                   class="vercel-card unscraped-progress-card" style="margin-bottom: 12px;">
-            <div class="progress-info">
-              <div class="progress-header">
-                <span>正在扫描 Emby 媒体库...</span>
-                <el-tag type="warning">SCANNING</el-tag>
+        <!-- 手动刮削 -->
+        <div v-show="activeTab === 'manualScrape'">
+          <div class="flex items-center justify-between flex-wrap gap-3 pb-4 mb-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+            <div class="flex items-center gap-3 flex-wrap">
+              <GSelect
+                v-model="scrapeConditions.libraryId"
+                clearable
+                class="w-[200px]"
+                placeholder="选择媒体库"
+                :options="libraries.map((l) => ({ label: l.name || l.id, value: l.id }))"
+              />
+              <div class="flex items-center gap-4 flex-wrap">
+                <GCheckbox
+                  :model-value="scrapeConditions.selected.includes('overview')"
+                  label="无简介"
+                  @change="scrapeConditions.selected = $event ? [...scrapeConditions.selected, 'overview'] : scrapeConditions.selected.filter((x) => x !== 'overview')"
+                />
+                <GCheckbox
+                  :model-value="scrapeConditions.selected.includes('poster')"
+                  label="无海报"
+                  @change="scrapeConditions.selected = $event ? [...scrapeConditions.selected, 'poster'] : scrapeConditions.selected.filter((x) => x !== 'poster')"
+                />
+                <GCheckbox
+                  :model-value="scrapeConditions.selected.includes('backdrop')"
+                  label="无背景图"
+                  @change="scrapeConditions.selected = $event ? [...scrapeConditions.selected, 'backdrop'] : scrapeConditions.selected.filter((x) => x !== 'backdrop')"
+                />
+                <GCheckbox
+                  :model-value="scrapeConditions.selected.includes('subtitle')"
+                  label="无字幕"
+                  @change="scrapeConditions.selected = $event ? [...scrapeConditions.selected, 'subtitle'] : scrapeConditions.selected.filter((x) => x !== 'subtitle')"
+                />
+                <GCheckbox
+                  :model-value="scrapeConditions.selected.includes('name_is_filename')"
+                  label="名称=文件名"
+                  @change="scrapeConditions.selected = $event ? [...scrapeConditions.selected, 'name_is_filename'] : scrapeConditions.selected.filter((x) => x !== 'name_is_filename')"
+                />
               </div>
-              <el-progress :percentage="Math.round(unscrapedProgress.progressPercent || 0)" />
-              <div class="progress-stats">
-                <span>已扫描: {{ unscrapedProgress.scannedCount }}</span>
-                <span>预估总数: {{ unscrapedProgress.totalEstimate }}</span>
-                <span>当前: {{ unscrapedProgress.currentItemName }}</span>
-              </div>
+              <GButton type="primary" icon="Search" @click="searchUnscraped" :loading="loadingUnscraped" :disabled="!canSearch">查询</GButton>
+            </div>
+            <div class="flex items-center gap-2">
+              <GButton icon="History" @click="loadUnscrapedTasks" :disabled="scrapeTaskIds.length === 0">查看任务</GButton>
             </div>
           </div>
-          
-          <el-table :data="unscrapedItems" style="width: 100%; margin-top: 12px;" v-loading="loadingUnscraped && !unscrapedProgress" @selection-change="onUnscrapedSelectionChange">
-            <el-table-column type="selection" width="50" />
-            <el-table-column prop="name" label="媒体名称" min-width="200" show-overflow-tooltip />
-            <el-table-column prop="type" label="类型" width="100">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.type === 'Movie' ? '' : 'success'">{{ row.type }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="missingFields" label="缺失项" width="200">
-              <template #default="{ row }">
-                <el-tag v-for="f in row.missingFields" :key="f" size="small" type="danger" style="margin-right: 4px;">{{ fieldLabel(f) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="搜索词" min-width="200">
-              <template #default="{ row }">
-                <el-input v-model="row.searchTerm" placeholder="刮削名称" size="small" />
-              </template>
-            </el-table-column>
-            <el-table-column label="状态" width="100">
-              <template #default="{ row }">
-                <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
-              </template>
-            </el-table-column>
-          </el-table>
 
-          <div class="pagination">
-            <el-pagination
-              v-model:current-page="unscrapedPage"
+          <div class="flex items-center justify-between flex-wrap gap-3 pb-4 mb-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+            <div class="flex items-center gap-3 flex-wrap">
+              <GCheckbox v-model="selectAllUnscraped" label="全选" @change="toggleSelectAllUnscraped" />
+              <GButton icon="Pencil" @click="batchScrapeUnscraped" :disabled="selectedUnscrapedIds.length === 0" :loading="scrapeLoading">批量刮削 [{{ selectedUnscrapedIds.length }}]</GButton>
+            </div>
+            <div class="flex items-center">
+              <span class="text-xs text-gray-500">共 {{ unscrapedTotal }} 条未刮削媒体</span>
+            </div>
+          </div>
+
+          <div v-if="loadingUnscraped && !unscrapedProgress" class="flex items-center gap-2 mb-3 text-sm text-gray-500">
+            <GSpin :size="16" />
+            <span>{{ formatLoading() }}</span>
+          </div>
+
+          <div v-if="unscrapedProgress && unscrapedProgress.status === 'SCANNING'" class="g-card p-4 mb-3">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-sm text-gray-900">正在扫描 Emby 媒体库...</span>
+              <GTag type="warning">SCANNING</GTag>
+            </div>
+            <GProgress :percentage="Math.round(unscrapedProgress.progressPercent || 0)" />
+            <div class="flex gap-6 mt-2 text-[13px] text-gray-500 flex-wrap">
+              <span>已扫描: {{ unscrapedProgress.scannedCount }}</span>
+              <span>预估总数: {{ unscrapedProgress.totalEstimate }}</span>
+              <span>当前: {{ unscrapedProgress.currentItemName }}</span>
+            </div>
+          </div>
+
+          <GTable
+            card-on-mobile
+            :data="unscrapedItems"
+            :columns="[
+              { key: 'name', label: '媒体名称', slot: 'name', cardPriority: 'primary' },
+              { key: 'type', label: '类型', width: '100px', slot: 'type' },
+              { key: 'missingFields', label: '缺失项', width: '220px', slot: 'missingFields' },
+              { key: 'searchTerm', label: '搜索词', width: '220px', slot: 'searchTerm' },
+              { key: 'status', label: '状态', width: '100px', slot: 'status' }
+            ]"
+            row-key="id"
+            selection
+            :loading="loadingUnscraped && !unscrapedProgress"
+            @selection-change="onUnscrapedSelectionChange"
+          >
+            <template #cell-name="{ row }">
+              <span class="block max-w-[220px] truncate" :title="row.name">{{ row.name }}</span>
+            </template>
+            <template #cell-type="{ row }">
+              <GTag :type="row.type === 'Movie' ? 'blue' : 'success'">{{ row.type }}</GTag>
+            </template>
+            <template #cell-missingFields="{ row }">
+              <div class="flex items-center gap-1 flex-wrap">
+                <GTag v-for="f in row.missingFields" :key="f" type="danger">{{ fieldLabel(f) }}</GTag>
+              </div>
+            </template>
+            <template #cell-searchTerm="{ row }">
+              <GInput v-model="row.searchTerm" placeholder="刮削名称" size="small" />
+            </template>
+            <template #cell-status="{ row }">
+              <GTag :type="statusType(row.status) || 'blue'">{{ statusLabel(row.status) }}</GTag>
+            </template>
+          </GTable>
+
+          <div class="flex items-center justify-end gap-3 flex-wrap mt-5">
+            <GSelect
+              v-model="unscrapedPageSize"
+              size="small"
+              class="w-[110px]"
+              :options="[
+                { label: '20 条/页', value: 20 },
+                { label: '50 条/页', value: 50 },
+                { label: '100 条/页', value: 100 }
+              ]"
+              @change="onUnscrapedSizeChange"
+            />
+            <GPagination
+              v-model="unscrapedPage"
               v-model:page-size="unscrapedPageSize"
-              :page-sizes="[20, 50, 100]"
               :total="unscrapedTotal"
-              layout="total, sizes, prev, pager, next, jumper"
-              @current-change="updateUnscrapedPage"
-              @size-change="onUnscrapedSizeChange"
+              layout="total, prev, pager, next"
+              @change="updateUnscrapedPage"
             />
           </div>
-        </el-tab-pane>
-      </el-tabs>
+        </div>
+      </GTabs>
     </div>
 
     <!-- 刮削对话框 -->
-    <el-dialog v-model="scrapeDialogVisible" title="指定名称刮削" width="520px" class="modern-form-dialog" :close-on-click-modal="false">
-      <div class="form-section">
-        <el-form label-position="top">
-          <el-form-item label="项目">
-            <el-input :model-value="scrapeTarget?.name || ''" disabled />
-          </el-form-item>
-          <el-form-item label="刮削名称">
-            <el-input v-model="scrapeSearchTerm" placeholder="例如：电影名 / 剧集名" />
-          </el-form-item>
-        </el-form>
+    <GDialog v-model="scrapeDialogVisible" title="指定名称刮削" width="480px" :close-on-overlay="false">
+      <div class="space-y-4">
+        <div>
+          <label class="g-label">项目</label>
+          <GInput :model-value="scrapeTarget?.name || ''" disabled />
+        </div>
+        <div>
+          <label class="g-label">刮削名称</label>
+          <GInput v-model="scrapeSearchTerm" placeholder="例如：电影名 / 剧集名" />
+        </div>
       </div>
       <template #footer>
-        <el-button @click="scrapeDialogVisible = false">取消</el-button>
-        <el-button type="primary" :disabled="!canSubmitScrape" @click="submitScrape">
-          <LucideIcon name="Play" size="16" style="margin-right: 6px" /> 开始刮削
-        </el-button>
+        <GButton @click="scrapeDialogVisible = false">取消</GButton>
+        <GButton type="primary" :disabled="!canSubmitScrape" @click="submitScrape">开始刮削</GButton>
       </template>
-    </el-dialog>
+    </GDialog>
 
     <!-- 批量刮削对话框 -->
-    <el-dialog v-model="batchScrapeDialogVisible" title="批量指定名称刮削" width="980px" class="modern-form-dialog" :close-on-click-modal="false">
-      <div class="form-section" style="padding-bottom: 16px;">
-        <div class="tab-actions-bar" style="padding: 0; margin-bottom: 0; border: none;">
-          <div class="actions-left">
-            <el-tag type="info">共 {{ batchScrapeRows.length }} 条</el-tag>
-            <el-tag v-if="batchScrapeSubmitting" type="warning">提交中 {{ batchScrapeProgress.done }}/{{ batchScrapeProgress.total }}</el-tag>
-            <el-tag v-else-if="batchScrapeProgress.total > 0" type="success">已提交 {{ batchScrapeProgress.done }}/{{ batchScrapeProgress.total }}</el-tag>
-          </div>
-          <div class="actions-right">
-            <el-button size="small" @click="fillBatchTermsFromPath" :disabled="batchScrapeRows.length === 0">
-              按路径文件名填充
-            </el-button>
-            <el-button size="small" @click="clearBatchStatuses" :disabled="batchScrapeRows.length === 0">
-              清除状态
-            </el-button>
-          </div>
+    <GDialog v-model="batchScrapeDialogVisible" title="批量指定名称刮削" width="760px" :close-on-overlay="false">
+      <div class="flex items-center justify-between flex-wrap gap-3 pb-4 mb-4 shadow-[0_1px_0_0_rgba(0,0,0,0.08)]">
+        <div class="flex items-center gap-2 flex-wrap">
+          <GTag type="info">共 {{ batchScrapeRows.length }} 条</GTag>
+          <GTag v-if="batchScrapeSubmitting" type="warning">提交中 {{ batchScrapeProgress.done }}/{{ batchScrapeProgress.total }}</GTag>
+          <GTag v-else-if="batchScrapeProgress.total > 0" type="success">已提交 {{ batchScrapeProgress.done }}/{{ batchScrapeProgress.total }}</GTag>
+        </div>
+        <div class="flex items-center gap-2">
+          <GButton size="small" @click="fillBatchTermsFromPath" :disabled="batchScrapeRows.length === 0">按路径文件名填充</GButton>
+          <GButton size="small" @click="clearBatchStatuses" :disabled="batchScrapeRows.length === 0">清除状态</GButton>
         </div>
       </div>
 
-      <el-table :data="batchScrapeRows" size="small" style="width: 100%" max-height="520">
-        <el-table-column prop="name" label="项目" min-width="240" show-overflow-tooltip />
-        <el-table-column prop="path" label="路径" min-width="320" show-overflow-tooltip />
-        <el-table-column label="刮削名" min-width="260">
-          <template #default="{ row }">
-            <el-input v-model="row.searchTerm" placeholder="刮削名称" />
+      <div class="max-h-[520px] overflow-y-auto">
+        <GTable
+          card-on-mobile
+          :data="batchScrapeRows"
+          :columns="[
+            { key: 'name', label: '项目', slot: 'name', cardPriority: 'primary' },
+            { key: 'path', label: '路径', slot: 'path' },
+            { key: 'searchTerm', label: '刮削名', width: '220px', slot: 'searchTerm' },
+            { key: 'submitStatus', label: '状态', width: '110px', slot: 'submitStatus' },
+            { key: 'submitMessage', label: '信息', slot: 'submitMessage' }
+          ]"
+          row-key="id"
+        >
+          <template #cell-name="{ row }">
+            <span class="block max-w-[200px] truncate" :title="row.name">{{ row.name }}</span>
           </template>
-        </el-table-column>
-        <el-table-column label="状态" width="110">
-          <template #default="{ row }">
-            <el-tag v-if="row.submitStatus" :type="row.submitStatus === 'SUCCESS' ? 'success' : (row.submitStatus === 'FAILED' ? 'danger' : 'info')" size="small">
+          <template #cell-path="{ row }">
+            <span class="block max-w-[260px] truncate" :title="row.path">{{ row.path }}</span>
+          </template>
+          <template #cell-searchTerm="{ row }">
+            <GInput v-model="row.searchTerm" placeholder="刮削名称" size="small" />
+          </template>
+          <template #cell-submitStatus="{ row }">
+            <GTag
+              v-if="row.submitStatus"
+              :type="row.submitStatus === 'SUCCESS' ? 'success' : (row.submitStatus === 'FAILED' ? 'danger' : 'info')"
+            >
               {{ row.submitStatus }}
-            </el-tag>
+            </GTag>
           </template>
-        </el-table-column>
-        <el-table-column label="信息" min-width="220" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ row.submitMessage || '' }}
+          <template #cell-submitMessage="{ row }">
+            <span class="block max-w-[200px] truncate" :title="row.submitMessage || ''">{{ row.submitMessage || '' }}</span>
           </template>
-        </el-table-column>
-      </el-table>
+        </GTable>
+      </div>
 
       <template #footer>
-        <el-button @click="batchScrapeDialogVisible = false" :disabled="batchScrapeSubmitting">关闭</el-button>
-        <el-button type="primary" @click="submitBatchScrape" :loading="batchScrapeSubmitting" :disabled="batchScrapeRows.length === 0">
-          <LucideIcon name="Play" size="16" style="margin-right: 6px" /> 提交全部
-        </el-button>
+        <GButton @click="batchScrapeDialogVisible = false" :disabled="batchScrapeSubmitting">关闭</GButton>
+        <GButton type="primary" @click="submitBatchScrape" :loading="batchScrapeSubmitting" :disabled="batchScrapeRows.length === 0">提交全部</GButton>
       </template>
-    </el-dialog>
+    </GDialog>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from '@/utils/toast'
+import { confirmDialog } from '@/utils/confirm'
+import {
+  GAlert, GButton, GCheckbox, GDialog, GInput, GPagination, GProgress,
+  GRadio, GRadioGroup, GSelect, GSpin, GSwitch, GTable, GTabs, GTag
+} from '@/components/ui'
 import dayjs from 'dayjs'
 import { Client } from '@stomp/stompjs'
-import LucideIcon from '@/components/LucideIcon'
+import { ChevronRight, FileSearch, FolderOpen, Settings } from 'lucide-vue-next'
 import { embyApi } from '@/api/emby'
 import { embyAccountsApi } from '@/api/embyAccounts'
 import { duplicateApi } from '@/api/duplicate'
 import { syncApi } from '@/api/sync'
 import { getWsBaseUrl } from '@/utils/desktopRuntime'
+import { usePageRefresh } from '@/composables/usePageRefresh'
 
 const activeTab = ref('duplicates')
 const DUPLICATES_CACHE_KEY = 'embyTools:duplicatesCache:v1'
@@ -576,7 +664,7 @@ const clearSavedDuplicates = () => {
   duplicateGroups.value = []
   dupTotal.value = 0
   for (const k of Object.keys(keepSelection)) delete keepSelection[k]
-  ElMessage.success('已清空')
+  toast.success('已清空')
 }
 
 const loadAccounts = async () => {
@@ -608,7 +696,7 @@ const loadUsers = async () => {
       }
       await loadLibraries()
     } else {
-      ElMessage.error(res.message || '加载用户失败')
+      toast.error(res.message || '加载用户失败')
     }
   } finally {
     loadingUsers.value = false
@@ -632,7 +720,7 @@ const loadLibraries = async () => {
         }
       }
     } else {
-      ElMessage.error(res.message || '加载媒体库失败')
+      toast.error(res.message || '加载媒体库失败')
     }
   } finally {
     loadingLibraries.value = false
@@ -775,11 +863,11 @@ const queryUnscraped = async () => {
     if (res.success && res.data?.taskId) {
       connectProgressWebSocket(res.data.taskId)
     } else {
-      ElMessage.error(res.message || '启动扫描失败')
+      toast.error(res.message || '启动扫描失败')
       loadingUnscraped.value = false
     }
   } catch (e) {
-    ElMessage.error('启动扫描失败')
+    toast.error('启动扫描失败')
     loadingUnscraped.value = false
   }
 }
@@ -808,11 +896,11 @@ const connectProgressWebSocket = (taskId) => {
           unscrapedProgress.value = data
           
           if (data.status === 'COMPLETED') {
-            ElMessage.success(`扫描完成，发现 ${data.results?.length || 0} 个未刮削媒体`)
+            toast.success(`扫描完成，发现 ${data.results?.length || 0} 个未刮削媒体`)
             loadUnscrapedItemsFromResults(data.results || [])
             disconnectProgressWebSocket()
           } else if (data.status === 'FAILED') {
-            ElMessage.error('扫描失败')
+            toast.error('扫描失败')
             disconnectProgressWebSocket()
             loadingUnscraped.value = false
           }
@@ -857,7 +945,7 @@ const onUnscrapedSizeChange = () => {
 const batchScrapeUnscraped = async () => {
   const items = unscrapedItems.value.filter(it => selectedUnscrapedIds.value.includes(it.id))
   if (items.length === 0) {
-    ElMessage.warning('请先选择要刮削的媒体')
+    toast.warning('请先选择要刮削的媒体')
     return
   }
   try {
@@ -869,10 +957,10 @@ const batchScrapeUnscraped = async () => {
     )
     if (res.success) {
       scrapeTaskIds.value.push(...(res.data?.taskIds || []))
-      ElMessage.success(res.data?.message || '已提交刮削任务')
+      toast.success(res.data?.message || '已提交刮削任务')
       items.forEach(it => it.status = 'queued')
     } else {
-      ElMessage.error(res.message || '提交失败')
+      toast.error(res.message || '提交失败')
     }
   } finally {
     scrapeLoading.value = false
@@ -972,12 +1060,12 @@ const startScrapePolling = () => {
       const prev = scrapeTaskStatusMap[t.id]
       if (prev && prev !== t.status && (t.status === 'SUCCESS' || t.status === 'FAILED')) {
         if (t.status === 'SUCCESS') {
-          ElMessage.success(`刮削完成：${t.fileName || t.id}`)
+          toast.success(`刮削完成：${t.fileName || t.id}`)
           if (!loadingDuplicates.value && canSearch.value) {
             await searchDuplicates()
           }
         } else {
-          ElMessage.error(`刮削失败：${t.fileName || t.id}`)
+          toast.error(`刮削失败：${t.fileName || t.id}`)
         }
       }
       scrapeTaskStatusMap[t.id] = t.status
@@ -1013,7 +1101,7 @@ const searchDuplicates = async () => {
       ensureKeepSelection()
       saveDuplicates()
     } else {
-      ElMessage.error(res.message || '查询失败')
+      toast.error(res.message || '查询失败')
     }
   } finally {
     loadingDuplicates.value = false
@@ -1049,7 +1137,7 @@ const submitScrape = () => {
   const searchTerm = scrapeSearchTerm.value.trim()
 
   scrapeDialogVisible.value = false
-  ElMessage.success(`已提交刮削：${itemName}`)
+  toast.success(`已提交刮削：${itemName}`)
 
   scraping.value = true
   embyApi.scrape({
@@ -1060,13 +1148,13 @@ const submitScrape = () => {
     operator: 'manual'
   }).then(async (res) => {
     if (!res?.success) {
-      ElMessage.error(res?.message || '刮削提交失败')
+      toast.error(res?.message || '刮削提交失败')
       return
     }
     await loadScrapeTasks()
     startScrapePolling()
   }).catch(() => {
-    ElMessage.error('刮削提交失败')
+    toast.error('刮削提交失败')
   }).finally(() => {
     scraping.value = false
   })
@@ -1136,12 +1224,12 @@ const submitBatchScrape = async () => {
 
   const validCount = rows.filter(r => r?.id && r?.searchTerm && String(r.searchTerm).trim()).length
   if (validCount === 0) {
-    ElMessage.error('没有可提交的刮削项')
+    toast.error('没有可提交的刮削项')
     return
   }
 
   try {
-    await ElMessageBox.confirm(
+    await confirmDialog(
       `确认提交 ${validCount} 个刮削任务？`,
       '批量提交',
       { type: 'warning' }
@@ -1194,7 +1282,7 @@ const deleteOthers = async (group) => {
   const deleteIds = (group.items || []).map(it => it.id).filter(id => id && id !== keepId)
   if (deleteIds.length === 0) return
 
-  await ElMessageBox.confirm(`确定删除 ${deleteIds.length} 个重复项目吗？`, '提示', { type: 'warning' })
+  await confirmDialog(`确定删除 ${deleteIds.length} 个重复项目吗？`, '提示', { type: 'warning' })
   const res = await embyApi.deleteDuplicates({
     embyAccountId: form.embyAccountId,
     keepId,
@@ -1202,17 +1290,17 @@ const deleteOthers = async (group) => {
     operator: 'manual'
   })
   if (res.success) {
-    ElMessage.success(res.message || '已删除')
+    toast.success(res.message || '已删除')
     await searchDuplicates()
   } else {
-    ElMessage.error(res.message || '删除失败')
+    toast.error(res.message || '删除失败')
   }
 }
 
 const addItemToWhitelist = async (item, group) => {
   if (!item?.id) return
   try {
-    await ElMessageBox.confirm(
+    await confirmDialog(
       `确认将该条目加入白名单？\n${item.name || item.id}`,
       '加入白名单',
       { type: 'warning' }
@@ -1220,14 +1308,14 @@ const addItemToWhitelist = async (item, group) => {
     const reason = `Emby重复项${group?.name ? (': ' + group.name) : ''}`
     const res = await duplicateApi.addToWhitelist(String(item.id), null, item.path || item.name || String(item.id), reason)
     if (res.success) {
-      ElMessage.success('已加入白名单')
+      toast.success('已加入白名单')
       await loadWhitelist()
     } else {
-      ElMessage.error(res.message || '加入白名单失败')
+      toast.error(res.message || '加入白名单失败')
     }
   } catch (e) {
     if (e !== 'cancel') {
-      ElMessage.error('加入白名单失败')
+      toast.error('加入白名单失败')
     }
   }
 }
@@ -1236,7 +1324,7 @@ const addGroupToWhitelist = async (group) => {
   const items = (group?.items || []).filter(it => it?.id)
   if (items.length === 0) return
   try {
-    await ElMessageBox.confirm(
+    await confirmDialog(
       `确认将该重复组的 ${items.length} 个条目全部加入白名单？\n${group?.name || ''}`,
       '整组加入白名单',
       { type: 'warning' }
@@ -1254,14 +1342,14 @@ const addGroupToWhitelist = async (group) => {
       }
     }
     if (ok > 0) {
-      ElMessage.success(`已加入白名单：${ok} 条${failed ? ('，失败 ' + failed + ' 条') : ''}`)
+      toast.success(`已加入白名单：${ok} 条${failed ? ('，失败 ' + failed + ' 条') : ''}`)
       await loadWhitelist()
     } else {
-      ElMessage.error('加入白名单失败')
+      toast.error('加入白名单失败')
     }
   } catch (e) {
     if (e !== 'cancel') {
-      ElMessage.error('加入白名单失败')
+      toast.error('加入白名单失败')
     }
   }
 }
@@ -1304,7 +1392,7 @@ const searchNamePath = async () => {
       namePathRows.value = res.data.content || []
       npTotal.value = res.data.totalElements || 0
     } else {
-      ElMessage.error(res.message || '查询失败')
+      toast.error(res.message || '查询失败')
     }
   } finally {
     loadingNamePath.value = false
@@ -1333,11 +1421,14 @@ const exportNamePath = async () => {
     link.href = URL.createObjectURL(blob)
     link.download = `emby_name_path_check_${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
-    ElMessage.success('已导出')
+    toast.success('已导出')
   } catch (e) {
-    ElMessage.error('导出失败')
+    toast.error('导出失败')
   }
 }
+
+// 顶栏刷新：账号 / 白名单 / 刮削任务
+usePageRefresh(() => Promise.all([loadAccounts(), loadWhitelist(), loadScrapeTasks()]))
 
 onMounted(async () => {
   loadSavedDuplicates()
@@ -1395,418 +1486,3 @@ watch(
   }
 )
 </script>
-
-<style lang="scss" scoped>
-.emby-tools-page {
-  .page-header {
-    margin-bottom: var(--space-8);
-    
-    .display-hero {
-      margin: 0 0 var(--space-2) 0;
-    }
-  }
-}
-
-.section-header-card {
-  margin-bottom: var(--space-6);
-  
-  .header-title {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    
-    .icon-wrapper {
-      width: 36px;
-      height: 36px;
-      background: rgba(0, 114, 245, 0.1);
-      border-radius: var(--radius-md);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--link-blue);
-    }
-  }
-  
-  .header-actions {
-    display: flex;
-    gap: var(--space-3);
-  }
-}
-
-.section-card {
-  overflow: hidden;
-}
-
-.pagination {
-  margin-top: var(--space-5);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.radio-label {
-  font-weight: normal;
-}
-
-/* Data Card 相关样式 */
-.data-card-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.data-card {
-  background: var(--pure-white);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  transition: all var(--transition-fast);
-  box-shadow: var(--shadow-card);
-}
-
-.data-card:hover {
-  border-color: var(--color-border);
-  box-shadow: var(--shadow-elevated);
-}
-
-.data-card__header {
-  padding: var(--space-4) var(--space-5);
-  background: var(--gray-50);
-  border-bottom: 1px solid var(--color-border-light);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.data-card__header:hover {
-  background: var(--gray-100);
-}
-
-.data-card__header .header-main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex: 1;
-  min-width: 0;
-}
-
-.data-card__header .expand-icon {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--gray-500);
-  transition: transform var(--transition-fast);
-  flex-shrink: 0;
-}
-
-.data-card__header .expand-icon.expanded {
-  transform: rotate(90deg);
-}
-
-.data-card__header .title {
-  font-weight: 600;
-  color: var(--gray-900);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.data-card__header .badge {
-  flex-shrink: 0;
-}
-
-.data-card__header .header-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-shrink: 0;
-}
-
-.data-card__body {
-  padding: var(--space-4) var(--space-5);
-}
-
-.data-card__item {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  transition: all var(--transition-fast);
-  cursor: pointer;
-}
-
-.data-card__item:not(:last-child) {
-  margin-bottom: var(--space-2);
-}
-
-.data-card__item:hover {
-  background: var(--gray-50);
-}
-
-.data-card__item.selected {
-  background: rgba(0, 114, 245, 0.08);
-  border: 1px solid rgba(0, 114, 245, 0.2);
-}
-
-.data-card__item .item-radio {
-  padding-top: 2px;
-}
-
-.data-card__item .item-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.data-card__item .item-content .content-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: 4px;
-}
-
-.data-card__item .item-content .content-row:last-child {
-  margin-bottom: 0;
-}
-
-.data-card__item .item-content .content-row.main .name {
-  font-weight: 500;
-  color: var(--gray-900);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.data-card__item .item-content .content-row.meta {
-  font-size: 0.75rem;
-  color: var(--gray-500);
-}
-
-.data-card__item .item-content .content-row.path {
-  font-size: 0.8125rem;
-  color: var(--gray-500);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.data-card__item .item-content .content-row.path .path-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.data-card__item .item-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity var(--transition-fast);
-}
-
-.data-card__item:hover .item-actions {
-  opacity: 1;
-}
-
-/* Tab Actions Bar 样式 */
-.tab-actions-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-4) 0;
-  margin-bottom: var(--space-4);
-  border-bottom: 1px solid var(--color-border-light);
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.tab-actions-bar .actions-left,
-.tab-actions-bar .actions-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/* Empty State Enhanced 样式 */
-.empty-state-enhanced {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-12) var(--space-6);
-  text-align: center;
-}
-
-.empty-state-enhanced .empty-icon {
-  width: 80px;
-  height: 80px;
-  background: rgba(0, 114, 245, 0.1);
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: var(--space-5);
-  color: var(--link-blue);
-  font-size: 2rem;
-}
-
-.empty-state-enhanced .empty-title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: var(--gray-900);
-  margin-bottom: var(--space-2);
-}
-
-.empty-state-enhanced .empty-description {
-  font-size: 0.875rem;
-  color: var(--gray-500);
-  max-width: 300px;
-  margin-bottom: var(--space-5);
-}
-
-/* Action Tabs 样式 */
-.action-tabs :deep(.el-tabs__header) {
-  margin-bottom: 0;
-  padding: 0 var(--space-5);
-  background: var(--gray-50);
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-.action-tabs :deep(.el-tabs__nav-wrap::after) {
-  display: none;
-}
-
-.action-tabs :deep(.el-tabs__item) {
-  padding: var(--space-4) var(--space-5);
-  font-weight: 500;
-}
-
-.action-tabs :deep(.el-tabs__item.is-active) {
-  font-weight: 600;
-}
-
-.action-tabs :deep(.el-tabs__active-bar) {
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-}
-
-.action-tabs :deep(.el-tabs__content) {
-  padding: var(--space-5);
-}
-
-.unscraped-progress-card {
-  padding: var(--space-4);
-  
-  .progress-info {
-    .progress-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: var(--space-3);
-    }
-    .progress-stats {
-      display: flex;
-      gap: var(--space-6);
-      margin-top: var(--space-2);
-      font-size: 0.8125rem;
-      color: var(--gray-500);
-    }
-  }
-}
-
-/* Modern Form Dialog 样式 */
-.modern-form-dialog :deep(.el-dialog) {
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-elevated);
-  border: none;
-  overflow: hidden;
-}
-
-.modern-form-dialog :deep(.el-dialog__header) {
-  padding: var(--space-5);
-  background: var(--gray-50);
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-.modern-form-dialog :deep(.el-dialog__title) {
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: var(--gray-900);
-}
-
-.modern-form-dialog :deep(.el-dialog__body) {
-  padding: 0;
-  max-height: calc(90vh - 140px);
-  overflow-y: auto;
-}
-
-.modern-form-dialog :deep(.el-dialog__footer) {
-  padding: var(--space-4) var(--space-5);
-  background: var(--gray-50);
-  border-top: 1px solid var(--color-border-light);
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-3);
-}
-
-/* Form Section 样式 */
-.form-section {
-  padding: var(--space-5);
-}
-
-.form-section:not(:last-child) {
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-.form-section :deep(.el-form-item__label) {
-  font-weight: 500;
-  color: var(--gray-900);
-  margin-bottom: 6px;
-  line-height: 1.4;
-}
-
-.form-section :deep(.el-form-item) {
-  margin-bottom: var(--space-5);
-}
-
-.form-section :deep(.el-form-item:last-child) {
-  margin-bottom: 0;
-}
-
-@media (max-width: 768px) {
-  .tab-actions-bar {
-    flex-direction: column;
-    align-items: flex-start;
-    
-    .actions-left,
-    .actions-right {
-      width: 100%;
-      flex-wrap: wrap;
-    }
-  }
-  
-  .data-card__header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-2);
-    
-    .header-actions {
-      width: 100%;
-      justify-content: flex-end;
-    }
-  }
-  
-  .data-card__item {
-    flex-direction: column;
-    
-    .item-actions {
-      opacity: 1;
-      width: 100%;
-      justify-content: flex-end;
-      margin-top: var(--space-2);
-    }
-  }
-}
-</style>

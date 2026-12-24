@@ -1,108 +1,123 @@
 <template>
-  <div class="path-selector">
-    <el-input
-      :model-value="modelValue"
-      :placeholder="placeholder"
-      :readonly="true"
+  <div class="w-full">
+    <!-- 只读输入框：点击打开目录浏览器 -->
+    <div
+      class="flex items-center w-full h-9 pl-3 pr-1 bg-white rounded shadow-border-light cursor-pointer transition-shadow duration-150 hover:shadow-border"
       @click="openBrowser"
-      class="path-input vercel-input"
     >
-      <template #append>
-        <el-button @click="openBrowser" class="vercel-button-secondary">
-          <LucideIcon name="FolderOpen" size="16" />
-        </el-button>
-      </template>
-    </el-input>
+      <span
+        class="flex-1 truncate text-sm"
+        :class="modelValue ? 'text-gray-900' : 'text-gray-400'"
+      >
+        {{ modelValue || placeholder }}
+      </span>
+      <GButton size="small" icon="FolderOpen" aria-label="浏览" @click.stop="openBrowser" />
+    </div>
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="600px"
-      append-to-body
-      class="vercel-dialog"
-    >
-      <div class="dir-browser">
-        <div class="dir-breadcrumb vercel-card">
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item @click="navigateToRoot" style="cursor: pointer">
-              <LucideIcon name="Home" size="14" />
-              {{ rootLabel }}
-            </el-breadcrumb-item>
-            <el-breadcrumb-item
-              v-for="(item, index) in dirPath"
-              :key="item.path"
-              @click="navigateToDir(item, index)"
-              style="cursor: pointer"
+    <GDialog v-model="dialogVisible" :title="dialogTitle" width="600px">
+      <div>
+        <!-- 面包屑 + 刷新 -->
+        <div class="flex items-center justify-between gap-2 px-4 py-3 mb-4 bg-gray-50 rounded-md shadow-border-light">
+          <div class="flex items-center flex-wrap gap-1 min-w-0 text-sm">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
+              @click="navigateToRoot"
             >
-              {{ item.name }}
-            </el-breadcrumb-item>
-          </el-breadcrumb>
-          <el-button size="small" @click="refresh" :loading="loading" class="vercel-button-ghost">
-            <LucideIcon name="RefreshCw" size="14" />
-          </el-button>
+              <LucideIcon name="Home" :size="14" />
+              {{ rootLabel }}
+            </button>
+            <template v-for="(item, index) in dirPath" :key="item.path">
+              <span class="text-gray-300">/</span>
+              <button
+                type="button"
+                class="max-w-[160px] truncate text-gray-500 hover:text-gray-900 transition-colors cursor-pointer max-md:max-w-none max-md:whitespace-normal max-md:break-all"
+                @click="navigateToDir(item, index)"
+              >
+                {{ item.name }}
+              </button>
+            </template>
+          </div>
+          <GButton
+            type="text"
+            size="small"
+            icon="RefreshCw"
+            :loading="loading"
+            aria-label="刷新"
+            @click="refresh"
+          />
         </div>
 
-        <div class="dir-list vercel-list" v-loading="loading">
+        <!-- 目录列表 -->
+        <div class="relative min-h-[300px] max-h-[400px] overflow-y-auto bg-white rounded-md shadow-border-light">
+          <div
+            v-if="loading"
+            class="absolute inset-0 z-10 flex items-center justify-center bg-white/70"
+          >
+            <GSpin />
+          </div>
           <div
             v-if="canGoBack"
-            class="dir-item go-back"
+            class="flex items-center gap-3 px-4 py-3 cursor-pointer border-b border-gray-100 bg-warning-light/60 hover:bg-warning-light text-gray-600 transition-colors"
             @click="goBack"
           >
-            <LucideIcon name="ArrowLeft" size="16" />
-            <span>{{ backLabel }}</span>
+            <LucideIcon name="ArrowLeft" :size="16" />
+            <span class="text-sm">{{ backLabel }}</span>
           </div>
           <div
             v-for="dir in directories"
             :key="dir.path"
-            class="dir-item"
-            :class="{ selected: selectedId === dir.path }"
+            class="flex items-center gap-3 px-4 py-3 cursor-pointer border-b border-l-2 border-gray-100 border-l-transparent transition-colors hover:bg-gray-50"
+            :class="{ 'bg-info-light border-l-link hover:bg-info-light': selectedId === dir.path }"
             @click="selectDir(dir)"
             @dblclick="enterDir(dir)"
           >
-            <LucideIcon name="FolderOpen" size="18" class="dir-icon" />
-            <span class="dir-name">{{ dir.name }}</span>
-            <el-button
+            <LucideIcon name="FolderOpen" :size="18" class="shrink-0 text-warning" />
+            <span class="flex-1 truncate text-sm text-gray-900">{{ dir.name }}</span>
+            <GButton
               v-if="isMobile"
+              type="text"
               size="small"
-              link
-              type="primary"
+              class="ml-auto"
               @click.stop="enterDir(dir)"
-              style="margin-left: auto"
-              class="vercel-link"
             >
               {{ enterLabel }}
-            </el-button>
+            </GButton>
           </div>
-          <el-empty
+          <GEmpty
             v-if="directories.length === 0 && !loading"
             :description="emptyText"
-            :image-size="60"
           />
         </div>
 
-        <div class="selected-path" v-if="selectedPath">
+        <!-- 已选路径 -->
+        <div
+          v-if="selectedPath"
+          class="mt-4 px-4 py-3 rounded-md bg-info-light text-[13px] font-medium text-link"
+        >
           {{ selectedLabel }}: {{ selectedPath }}
         </div>
       </div>
 
       <template #footer>
-        <el-button @click="dialogVisible = false" class="vercel-button-secondary">{{ cancelText }}</el-button>
-        <el-button
+        <GButton @click="dialogVisible = false">{{ cancelText }}</GButton>
+        <GButton
           type="primary"
-          @click="confirmSelection"
           :disabled="!selectedId"
-          class="vercel-button-primary"
+          @click="confirmSelection"
         >
           {{ confirmText }}
-        </el-button>
+        </GButton>
       </template>
-    </el-dialog>
+    </GDialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import LucideIcon from '@/components/LucideIcon'
+import { GButton, GDialog, GEmpty, GSpin } from '@/components/ui'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { fileApi } from '@/api/files'
 import { stripWindowsVerbatimPrefix } from '@/utils/path'
 
@@ -158,7 +173,7 @@ const dirPath = ref([])
 const selectedId = ref('')
 const selectedPath = ref('')
 const currentPath = ref('')
-const isMobile = ref(false)
+const isMobile = useIsMobile()
 
 const canGoBack = computed(() => {
   return currentPath.value !== '' && currentPath.value !== 'root'
@@ -224,7 +239,7 @@ const confirmSelection = () => {
 const loadDirectories = async (path) => {
   loading.value = true
   directories.value = []
-  
+
   try {
     const res = await fileApi.local.list({ path: path || 'root' })
     if (res.success) {
@@ -244,234 +259,4 @@ const loadDirectories = async (path) => {
     loading.value = false
   }
 }
-
-onMounted(() => {
-  isMobile.value = window.innerWidth < 768
-  window.addEventListener('resize', () => {
-    isMobile.value = window.innerWidth < 768
-  })
-})
 </script>
-
-<style scoped lang="scss">
-// Vercel Design System Variables
-:root {
-  --gray-50: #fafafa;
-  --gray-100: #f5f5f5;
-  --gray-200: #e5e5e5;
-  --gray-300: #d4d4d4;
-  --gray-400: #a3a3a3;
-  --gray-500: #737373;
-  --gray-600: #525252;
-  --gray-700: #404040;
-  --gray-800: #262626;
-  --gray-900: #171717;
-  --pure-white: #ffffff;
-  --link-blue: #0070f3;
-  --link-blue-hover: #0051a8;
-  --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.03), 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-border: rgba(0, 0, 0, 0.08);
-}
-
-.path-input {
-  :deep(.el-input__wrapper) {
-    cursor: pointer;
-    background-color: var(--pure-white);
-    border: 1px solid var(--shadow-border);
-    border-radius: 6px;
-    box-shadow: none;
-    transition: all 0.2s ease;
-    
-    &:hover {
-      border-color: var(--gray-400);
-    }
-    
-    &.is-focus {
-      border-color: var(--link-blue);
-      box-shadow: 0 0 0 3px rgba(0, 112, 243, 0.1);
-    }
-  }
-  
-  :deep(.el-input__inner) {
-    color: var(--gray-900);
-    font-size: 14px;
-    
-    &::placeholder {
-      color: var(--gray-500);
-    }
-  }
-}
-
-.dir-browser {
-  .dir-breadcrumb {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    background: var(--gray-50);
-    border-radius: 8px;
-    margin-bottom: 16px;
-    border: 1px solid var(--shadow-border);
-    box-shadow: var(--shadow-card);
-  }
-
-  .dir-list {
-    min-height: 300px;
-    max-height: 400px;
-    overflow-y: auto;
-    background: var(--pure-white);
-    border: 1px solid var(--shadow-border);
-    border-radius: 8px;
-    box-shadow: var(--shadow-card);
-  }
-
-  .dir-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    border-bottom: 1px solid var(--gray-100);
-
-    &:hover {
-      background: var(--gray-50);
-    }
-
-    &.selected {
-      background: rgba(0, 112, 243, 0.06);
-      border-left: 3px solid var(--link-blue);
-    }
-
-    &.go-back {
-      color: var(--gray-600);
-      background: #fffbeb;
-
-      &:hover {
-        background: #fef3c7;
-      }
-    }
-
-    .dir-icon {
-      color: #f59e0b;
-      flex-shrink: 0;
-    }
-
-    .dir-name {
-      flex: 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--gray-900);
-      font-size: 14px;
-    }
-  }
-
-  .selected-path {
-    margin-top: 16px;
-    padding: 12px 16px;
-    background: rgba(0, 112, 243, 0.06);
-    border-radius: 8px;
-    font-size: 13px;
-    color: var(--link-blue);
-    font-weight: 500;
-    border: 1px solid rgba(0, 112, 243, 0.12);
-  }
-}
-
-// Vercel Button Styles
-.vercel-button-primary {
-  background-color: var(--link-blue) !important;
-  border-color: var(--link-blue) !important;
-  color: white !important;
-  font-weight: 500 !important;
-  border-radius: 6px !important;
-  padding: 8px 16px !important;
-  transition: all 0.2s ease !important;
-  
-  &:hover:not(:disabled) {
-    background-color: var(--link-blue-hover) !important;
-    border-color: var(--link-blue-hover) !important;
-    transform: translateY(-1px);
-  }
-  
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-}
-
-.vercel-button-secondary {
-  background-color: var(--pure-white) !important;
-  border-color: var(--shadow-border) !important;
-  color: var(--gray-700) !important;
-  font-weight: 500 !important;
-  border-radius: 6px !important;
-  transition: all 0.2s ease !important;
-  
-  &:hover {
-    border-color: var(--gray-400) !important;
-    color: var(--gray-900) !important;
-    background-color: var(--gray-50) !important;
-  }
-}
-
-.vercel-button-ghost {
-  background-color: transparent !important;
-  border-color: transparent !important;
-  color: var(--gray-600) !important;
-  
-  &:hover {
-    background-color: var(--gray-100) !important;
-    color: var(--gray-900) !important;
-  }
-}
-
-// Vercel Link Styles
-.vercel-link {
-  color: var(--link-blue) !important;
-  
-  &:hover {
-    color: var(--link-blue-hover) !important;
-  }
-}
-
-// Vercel Card Styles
-.vercel-card {
-  background: var(--pure-white);
-  border: 1px solid var(--shadow-border);
-  border-radius: 8px;
-  box-shadow: var(--shadow-card);
-}
-</style>
-
-<style lang="scss">
-// Global Dialog Styles
-.vercel-dialog {
-  .el-dialog {
-    border-radius: 12px;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.15);
-    
-    .el-dialog__header {
-      padding: 20px 24px;
-      border-bottom: 1px solid var(--shadow-border);
-      margin-right: 0;
-      
-      .el-dialog__title {
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--gray-900);
-      }
-    }
-    
-    .el-dialog__body {
-      padding: 20px 24px;
-    }
-    
-    .el-dialog__footer {
-      padding: 16px 24px;
-      border-top: 1px solid var(--shadow-border);
-    }
-  }
-}
-</style>

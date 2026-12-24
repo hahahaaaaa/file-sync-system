@@ -9,7 +9,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.zip.CRC32;
@@ -33,6 +32,16 @@ public class EpubWriter implements AutoCloseable {
     private final List<String> tags;
     private int chapterIndex;
 
+    /** 封面字节：content_html / cover_base64 迁移到对象存储后，由调用方直接注入。 */
+    private byte[] coverBytes;
+    private String coverMime;
+
+    public void setCover(byte[] bytes, String mime) {
+        if (bytes == null || bytes.length == 0) return;
+        this.coverBytes = bytes;
+        this.coverMime = mime == null || mime.isBlank() ? "image/jpeg" : mime.split(";", 2)[0].trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
     public EpubWriter(OutputStream output, String title, String author, List<String> tags) {
         this.zip = new ZipOutputStream(output, StandardCharsets.UTF_8);
         this.title = title;
@@ -50,30 +59,21 @@ public class EpubWriter implements AutoCloseable {
         writeContainerXml();
     }
 
-    /**
-     * 写入一个章节及其封面（如果是第一章）。
-     */
-    public void writeChapter(NovelChapter chapter, String contentHtml, NovelArticle article,
-                              boolean includeCover) throws IOException {
+    public void writeChapter(NovelChapter chapter, String contentHtml) throws IOException {
         chapterIndex++;
         String chapterId = "chapter-" + chapterIndex;
         String fileName = "OEBPS/chapters/" + chapterId + ".xhtml";
         String chapterTitle = chapter.getTitle() != null ? chapter.getTitle() : "第 " + chapter.getChapterNo() + " 章";
 
-        byte[] html = buildChapterXhtml(chapterTitle, contentHtml, article).getBytes(StandardCharsets.UTF_8);
+        byte[] html = buildChapterXhtml(chapterTitle, contentHtml).getBytes(StandardCharsets.UTF_8);
         writeStoredEntry(fileName, html);
-
-        // 如果是第一章且要包含封面，写入封面图片
-        if (chapterIndex == 1 && includeCover && article.getCoverBase64() != null) {
-            writeCoverImage(article);
-        }
     }
 
     /**
      * 写入 OPF 和 NAV 文件并关闭 zip。
      */
-    public void finish(List<NovelChapter> chapters, boolean hasCover, NovelArticle article) throws IOException {
-        writeContentOpf(chapters, hasCover, article);
+    public void finish(List<NovelChapter> chapters, NovelArticle article) throws IOException {
+        writeContentOpf(chapters, article);
         writeNavXhtml(chapters);
         writeStyleCss();
         zip.finish();
@@ -111,16 +111,22 @@ public class EpubWriter implements AutoCloseable {
         writeStoredEntry("META-INF/container.xml", xml.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void writeContentOpf(List<NovelChapter> chapters, boolean hasCover, NovelArticle article) throws IOException {
+    private void writeContentOpf(List<NovelChapter> chapters, NovelArticle article) throws IOException {
         StringBuilder manifest = new StringBuilder();
         StringBuilder spine = new StringBuilder();
 
         manifest.append("    <item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n");
         manifest.append("    <item id=\"style\" href=\"styles/style.css\" media-type=\"text/css\"/>\n");
 
-        if (hasCover && article.getCoverBase64() != null) {
-            String coverMime = article.getCoverMimeType() != null ? article.getCoverMimeType() : "image/jpeg";
-            String coverExt = coverMime.contains("png") ? "png" : coverMime.contains("webp") ? "webp" : "jpg";
+        String coverExt = coverBytes == null ? null : switch (coverMime) {
+            case "image/png" -> "png";
+            case "image/webp" -> "webp";
+            case "image/gif" -> "gif";
+            default -> "jpg";
+        };
+        if (coverBytes != null) {
+            writeStoredEntry("OEBPS/images/cover." + coverExt, coverBytes);
+            spine.append("    <itemref idref=\"cover\"/>\n");
             manifest.append("    <item id=\"cover-image\" href=\"images/cover." + coverExt
                     + "\" media-type=\"" + escapeXml(coverMime) + "\" properties=\"cover-image\"/>\n");
             manifest.append("    <item id=\"cover\" href=\"cover.xhtml\" media-type=\"application/xhtml+xml\"/>\n");
@@ -164,7 +170,7 @@ public class EpubWriter implements AutoCloseable {
                 now,
                 escapeXml(article.getIntro() != null ? article.getIntro().substring(0, Math.min(200, article.getIntro().length())) : ""),
                 escapeXml(article.getSiteCode()),
-                tagItems,
+                tagItems + (coverBytes == null ? "" : "    <meta name=\"cover\" content=\"cover-image\"/>\n"),
                 now,
                 manifest.toString(),
                 spine.toString()
@@ -172,9 +178,7 @@ public class EpubWriter implements AutoCloseable {
         writeStoredEntry("OEBPS/content.opf", opf.getBytes(StandardCharsets.UTF_8));
 
         // 封面 XHTML（如有封面）
-        if (hasCover && article.getCoverBase64() != null) {
-            String coverMime = article.getCoverMimeType() != null ? article.getCoverMimeType() : "image/jpeg";
-            String coverExt = coverMime.contains("png") ? "png" : coverMime.contains("webp") ? "webp" : "jpg";
+        if (coverBytes != null) {
             String coverXhtml = """
                     <?xml version="1.0" encoding="UTF-8"?>
                     <!DOCTYPE html>
@@ -223,28 +227,7 @@ public class EpubWriter implements AutoCloseable {
         writeStoredEntry("OEBPS/styles/style.css", css.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void writeCoverImage(NovelArticle article) throws IOException {
-        String base64 = article.getCoverBase64();
-        if (base64 == null) return;
-        String pureBase64 = base64;
-        if (base64.startsWith("data:")) {
-            int commaIdx = base64.indexOf(',');
-            if (commaIdx > 0) pureBase64 = base64.substring(commaIdx + 1);
-        }
-        byte[] imageBytes = Base64.getDecoder().decode(pureBase64);
-        String mime = article.getCoverMimeType() != null ? article.getCoverMimeType() : "image/jpeg";
-        String ext = mime.contains("png") ? "png" : mime.contains("webp") ? "webp" : "jpg";
-        writeStoredEntry("OEBPS/images/cover." + ext, imageBytes);
-    }
-
-    private String buildChapterXhtml(String chapterTitle, String contentHtml, NovelArticle article) {
-        String bodyContent;
-        if (contentHtml != null && !contentHtml.isBlank()) {
-            bodyContent = contentHtml;
-        } else {
-            String text = article.getContentText();
-            bodyContent = text != null ? "<pre>" + escapeXml(text) + "</pre>" : "";
-        }
+    private String buildChapterXhtml(String chapterTitle, String bodyContent) {
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE html>
